@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { isTurboPayPayoutBankCode, TurboPayPayoutBankCode } from '../../shared/turbopayBanks.js';
 
 export type TurboPayPayload = Record<string, string | number>;
@@ -64,7 +64,7 @@ export function getTurboPayConfig(): TurboPayConfig {
 
   if (
     parsedApiUrl.protocol !== 'https:' ||
-    parsedApiUrl.hostname !== 'merchant.turbopay.ph' ||
+    parsedApiUrl.hostname !== 'admin.turbopay.ph' ||
     parsedCallbackUrl.protocol !== 'https:' ||
     parsedReturnUrl.protocol !== 'https:'
   ) {
@@ -112,11 +112,11 @@ export function getTurboPayPayoutConfig(): TurboPayPayoutConfig {
 
   if (
     parsedApiUrl.protocol !== 'https:' ||
-    parsedApiUrl.hostname !== 'merchant.turbopay.ph' ||
+    parsedApiUrl.hostname !== 'admin.turbopay.ph' ||
     parsedCallbackUrl.protocol !== 'https:'
   ) {
     throw new TurboPayPayoutConfigError(
-      'TURBOPAY_API_URL must use https://merchant.turbopay.ph and TURBOPAY_WITHDRAWAL_CALLBACK_URL must use HTTPS.'
+      'TURBOPAY_API_URL must use https://admin.turbopay.ph and TURBOPAY_WITHDRAWAL_CALLBACK_URL must use HTTPS.'
     );
   }
 
@@ -147,12 +147,28 @@ export class TurboPayPayoutRejectedError extends Error {
   }
 }
 
-export function createTurboPaySignature(payload: TurboPayPayload, merchantKey: string): string {
-  const canonicalPayload = Object.keys(payload)
-    .filter((key) => key !== 'sign')
+function canonicalizePayload(payload: TurboPayPayload, excludedKeys: ReadonlySet<string>): string {
+  return Object.keys(payload)
+    .filter((key) => !excludedKeys.has(key))
     .sort()
     .map((key) => `${key}=${String(payload[key])}`)
     .join('&');
+}
+
+export function createTurboPaySignature(payload: TurboPayPayload, merchantKey: string): string {
+  const canonicalPayload = canonicalizePayload(payload, new Set(['sign']));
+
+  return createHmac('sha256', merchantKey)
+    .update(canonicalPayload, 'utf8')
+    .digest('hex');
+}
+
+function createTurboPayMd5Signature(
+  payload: TurboPayPayload,
+  merchantKey: string,
+  excludedKeys: ReadonlySet<string>,
+): string {
+  const canonicalPayload = canonicalizePayload(payload, excludedKeys);
 
   return createHash('md5')
     .update(`${canonicalPayload}&key=${merchantKey}`, 'utf8')
@@ -161,11 +177,20 @@ export function createTurboPaySignature(payload: TurboPayPayload, merchantKey: s
 
 export function verifyTurboPaySignature(payload: TurboPayPayload, merchantKey: string): boolean {
   const suppliedSignature = payload.sign;
-  if (typeof suppliedSignature !== 'string' || !/^[a-fA-F0-9]{32}$/.test(suppliedSignature)) {
+  if (
+    typeof suppliedSignature !== 'string' ||
+    !(/^[a-fA-F0-9]{64}$/.test(suppliedSignature) || /^[a-fA-F0-9]{32}$/.test(suppliedSignature))
+  ) {
     return false;
   }
 
-  const expected = Buffer.from(createTurboPaySignature(payload, merchantKey), 'hex');
+  const isHmac = suppliedSignature.length === 64;
+  const expectedSignature = isHmac
+    ? createHmac('sha256', merchantKey)
+      .update(canonicalizePayload(payload, new Set(['sign', 'signature', 'ip', 'remark'])), 'utf8')
+      .digest('hex')
+    : createTurboPayMd5Signature(payload, merchantKey, new Set(['sign', 'signature', 'ip', 'remark']));
+  const expected = Buffer.from(expectedSignature, 'hex');
   const supplied = Buffer.from(suppliedSignature, 'hex');
   return supplied.length === expected.length && timingSafeEqual(supplied, expected);
 }

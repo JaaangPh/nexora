@@ -283,7 +283,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUpdateUs
 
   return (
     <div className="w-full h-full flex flex-col overflow-hidden bg-[#08132B] text-white font-sans select-none">
-      
+
       {/* Scrollable Content Container */}
       <div className="dashboard-scroll w-full flex-1 overflow-y-auto min-h-0 pb-4">
 
@@ -299,7 +299,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUpdateUs
           {/* Banner Branding Content */}
           <div className="relative z-10 flex flex-col items-center text-center">
             <BrandLogo size="sm" className="mb-2.5" />
-            
+
             <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white uppercase font-['Plus_Jakarta_Sans',sans-serif]">
               Stepora Movement
             </h1>
@@ -327,7 +327,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUpdateUs
               {/* 1. TOTAL DEPOSIT & AVAILABLE BALANCE HEADER CARD */}
               <div className="bg-gradient-to-r from-[#102554] via-[#163470] to-[#102554] border border-[#264FA6]/60 rounded-2xl p-4 shadow-xl relative overflow-hidden">
                 <div className="absolute top-0 right-0 w-32 h-32 bg-cyan-400/10 rounded-full blur-xl pointer-events-none" />
-                
+
                 <div className="grid grid-cols-2 divide-x divide-[#264FA6]/60 text-center relative z-10">
                   {/* Left Column: TOTAL DEPOSIT */}
                   <div className="pr-3 flex flex-col justify-center items-center">
@@ -463,7 +463,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUpdateUs
                       </span>
                       <span className="text-[10px] font-bold text-emerald-400 flex items-center gap-0.5">
                         <Zap className="w-3 h-3" />
-                        +₱8.40/km
+                        +₱5/km
                       </span>
                     </div>
                     <h4 className="text-sm font-black text-white truncate">
@@ -627,18 +627,16 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUpdateUs
               key={id}
               type="button"
               onClick={() => handleTabSelect(id as NavTab)}
-              className={`flex-1 h-full flex flex-col items-center justify-center transition-colors select-none relative ${
-                isActive ? 'text-cyan-400' : 'text-blue-200/60 hover:text-blue-100'
-              }`}
+              className={`flex-1 h-full flex flex-col items-center justify-center transition-colors select-none relative ${isActive ? 'text-cyan-400' : 'text-blue-200/60 hover:text-blue-100'
+                }`}
             >
               <Icon className="w-5 h-5 flex-shrink-0" />
               <span className="text-[10px] font-bold tracking-wider mt-1 leading-none uppercase">
                 {label}
               </span>
               <span
-                className={`w-6 h-0.5 rounded-full mt-1.5 transition-all flex-shrink-0 ${
-                  isActive ? 'bg-cyan-400 opacity-100' : 'bg-transparent opacity-0'
-                }`}
+                className={`w-6 h-0.5 rounded-full mt-1.5 transition-all flex-shrink-0 ${isActive ? 'bg-cyan-400 opacity-100' : 'bg-transparent opacity-0'
+                  }`}
               />
             </button>
           );
@@ -665,15 +663,14 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUpdateUs
 
             {depositOrder ? (
               <div className="space-y-3">
-                <div className={`p-4 rounded-2xl border text-xs font-bold text-center ${
-                  depositOrder.status === 'paid'
+                <div className={`p-4 rounded-2xl border text-xs font-bold text-center ${depositOrder.status === 'paid'
                     ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-300'
                     : depositOrder.status === 'failed'
                       ? 'bg-red-500/20 border-red-400/40 text-red-200'
                       : depositOrder.status === 'expired'
                         ? 'bg-slate-500/20 border-slate-400/40 text-slate-200'
-                      : 'bg-cyan-500/15 border-cyan-400/30 text-cyan-100'
-                }`}>
+                        : 'bg-cyan-500/15 border-cyan-400/30 text-cyan-100'
+                  }`}>
                   {depositOrder.status === 'paid' ? (
                     <CheckCircle2 className="w-8 h-8 mx-auto mb-2 text-emerald-400" />
                   ) : (
@@ -686,7 +683,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUpdateUs
                         ? 'This payment was not completed.'
                         : depositOrder.status === 'expired'
                           ? 'This payment link has expired. Start a new deposit to get a fresh payment link.'
-                        : depositOrder.message || 'Payment request created. Your balance will update after payment is confirmed.'}
+                          : depositOrder.message || 'Payment request created. Your balance will update after payment is confirmed.'}
                   </div>
                 </div>
                 <p className="text-[10px] text-blue-200/70 text-center break-all">
@@ -727,78 +724,77 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUpdateUs
               </div>
             ) : (
               <>
-              {depositErrorMsg && (
-                <div role="alert" className="mb-3 rounded-xl border border-red-400/40 bg-red-500/15 p-3 text-xs font-semibold text-red-200">
-                  {depositErrorMsg}
-                </div>
-              )}
-              <form onSubmit={handleExecuteDeposit} className="space-y-4">
-                <div>
-                  <label className="text-[10px] font-bold text-cyan-300 uppercase block mb-1">
-                    Select Amount (PHP)
-                  </label>
-                  <div className="grid grid-cols-4 gap-1.5 mb-2">
-                    {['100', '500', '1000', '5000'].map((amt) => (
-                      <button
-                        key={amt}
-                        type="button"
-                        onClick={() => setDepositAmount(amt)}
-                        className={`py-1.5 rounded-lg text-xs font-bold ${
-                          depositAmount === amt ? 'bg-cyan-400 text-[#08132B]' : 'bg-[#142B5B] text-white hover:bg-[#1E3A78]'
-                        }`}
-                      >
-                        ₱{amt}
-                      </button>
-                    ))}
+                {depositErrorMsg && (
+                  <div role="alert" className="mb-3 rounded-xl border border-red-400/40 bg-red-500/15 p-3 text-xs font-semibold text-red-200">
+                    {depositErrorMsg}
                   </div>
-                  <input
-                    type="number"
-                    value={depositAmount}
-                    onChange={(e) => setDepositAmount(e.target.value)}
-                    placeholder="Custom Deposit Amount"
-                    min={depositMethod === 'usdt-trc20' ? '800' : '100'}
-                    step="0.01"
-                    className="w-full px-3.5 py-2.5 bg-[#08132B] border border-[#1E3A78] rounded-xl text-xs font-bold text-white focus:outline-none focus:border-cyan-400 font-mono"
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label className="text-[10px] font-bold text-cyan-300 uppercase block mb-1">
-                    Payment Channel
-                  </label>
-                  <select
-                    value={depositMethod}
-                    onChange={(e) => {
-                      const method = e.target.value as DepositBankCode;
-                      setDepositMethod(method);
-                      if (method === 'usdt-trc20' && Number(depositAmount) < 800) setDepositAmount('800');
-                    }}
-                    className="w-full px-3.5 py-2.5 bg-[#08132B] border border-[#1E3A78] rounded-xl text-xs font-bold text-white focus:outline-none focus:border-cyan-400"
-                  >
-                    <option value="gcash">GCash</option>
-                    <option value="PMP">Maya</option>
-                    <option value="GOT">GoTyme</option>
-                    <option value="qrph">QRPh</option>
-                    <option value="usdt-trc20">USDT (TRC20)</option>
-                  </select>
-                </div>
-
-                {depositMethod === 'usdt-trc20' && (
-                  <p className="text-[10px] leading-4 text-amber-200">
-                    Minimum deposit is ₱800. Send the exact USDT amount shown on the payment screen in one transfer; wallet fees must not reduce the amount received.
-                  </p>
                 )}
+                <form onSubmit={handleExecuteDeposit} className="space-y-4">
+                  <div>
+                    <label className="text-[10px] font-bold text-cyan-300 uppercase block mb-1">
+                      Select Amount (PHP)
+                    </label>
+                    <div className="grid grid-cols-4 gap-1.5 mb-2">
+                      {['100', '500', '1000', '5000'].map((amt) => (
+                        <button
+                          key={amt}
+                          type="button"
+                          onClick={() => setDepositAmount(amt)}
+                          className={`py-1.5 rounded-lg text-xs font-bold ${depositAmount === amt ? 'bg-cyan-400 text-[#08132B]' : 'bg-[#142B5B] text-white hover:bg-[#1E3A78]'
+                            }`}
+                        >
+                          ₱{amt}
+                        </button>
+                      ))}
+                    </div>
+                    <input
+                      type="number"
+                      value={depositAmount}
+                      onChange={(e) => setDepositAmount(e.target.value)}
+                      placeholder="Custom Deposit Amount"
+                      min={depositMethod === 'usdt-trc20' ? '800' : '100'}
+                      step="0.01"
+                      className="w-full px-3.5 py-2.5 bg-[#08132B] border border-[#1E3A78] rounded-xl text-xs font-bold text-white focus:outline-none focus:border-cyan-400 font-mono"
+                      required
+                    />
+                  </div>
 
-                <button
-                  type="submit"
-                  disabled={isProcessingDeposit}
-                  className="w-full py-3 rounded-xl bg-gradient-to-r from-cyan-400 to-cyan-300 hover:from-cyan-300 hover:to-white text-[#08132B] font-extrabold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all shadow-lg active:scale-95"
-                >
-                  {isProcessingDeposit ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wallet className="w-4 h-4" />}
-                  <span>{isProcessingDeposit ? 'Processing...' : 'Confirm Deposit'}</span>
-                </button>
-              </form>
+                  <div>
+                    <label className="text-[10px] font-bold text-cyan-300 uppercase block mb-1">
+                      Payment Channel
+                    </label>
+                    <select
+                      value={depositMethod}
+                      onChange={(e) => {
+                        const method = e.target.value as DepositBankCode;
+                        setDepositMethod(method);
+                        if (method === 'usdt-trc20' && Number(depositAmount) < 800) setDepositAmount('800');
+                      }}
+                      className="w-full px-3.5 py-2.5 bg-[#08132B] border border-[#1E3A78] rounded-xl text-xs font-bold text-white focus:outline-none focus:border-cyan-400"
+                    >
+                      <option value="gcash">GCash</option>
+                      <option value="PMP">Maya</option>
+                      <option value="GOT">GoTyme</option>
+                      <option value="qrph">QRPh</option>
+                      <option value="usdt-trc20">USDT (TRC20)</option>
+                    </select>
+                  </div>
+
+                  {depositMethod === 'usdt-trc20' && (
+                    <p className="text-[10px] leading-4 text-amber-200">
+                      Minimum deposit is ₱800. Send the exact USDT amount shown on the payment screen in one transfer; wallet fees must not reduce the amount received.
+                    </p>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={isProcessingDeposit}
+                    className="w-full py-3 rounded-xl bg-gradient-to-r from-cyan-400 to-cyan-300 hover:from-cyan-300 hover:to-white text-[#08132B] font-extrabold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all shadow-lg active:scale-95"
+                  >
+                    {isProcessingDeposit ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wallet className="w-4 h-4" />}
+                    <span>{isProcessingDeposit ? 'Processing...' : 'Confirm Deposit'}</span>
+                  </button>
+                </form>
               </>
             )}
           </div>

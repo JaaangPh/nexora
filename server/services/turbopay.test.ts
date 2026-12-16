@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  createTurboPaySignature,
   createTurboPayPayout,
   getTurboPayPayoutBankCode,
   getTurboPayPayoutConfig,
   TurboPayPayoutConfigError,
   TurboPayPayoutRejectedError,
+  verifyTurboPaySignature,
 } from './turbopay.js';
+import { isTurboPayCallbackIpAllowed } from '../middleware/turboPayCallbackIp.js';
 import {
   isTurboPayPayoutBankCode,
   TURBOPAY_PAYOUT_BANKS,
@@ -55,6 +58,51 @@ test('validates every bank code in the shared payout directory', () => {
   assert.equal(isTurboPayPayoutBankCode('not-a-bank'), false);
 });
 
+test('creates the documented HMAC-SHA256 request signature', () => {
+  assert.equal(
+    createTurboPaySignature(
+      { k1: 123, k3: 456, k2: 'abc' },
+      'I9h4luCVUiKKcZm9al1ZupANHHbNj3HG',
+    ),
+    'c0ba5c1fbac386607b2da3909c31086eb7bce92de2656f01b8646c7d5217a218',
+  );
+});
+
+test('verifies HMAC and legacy MD5 callbacks while excluding unsigned callback fields', () => {
+  const callbackFields = {
+    k1: 123,
+    k3: 456,
+    k2: 'abc',
+    signature: 'provider-signature-metadata',
+    ip: '203.0.113.10',
+    remark: 'unsigned provider remark',
+  };
+
+  assert.equal(
+    verifyTurboPaySignature({
+      ...callbackFields,
+      sign: 'c0ba5c1fbac386607b2da3909c31086eb7bce92de2656f01b8646c7d5217a218',
+    }, 'I9h4luCVUiKKcZm9al1ZupANHHbNj3HG'),
+    true,
+  );
+  assert.equal(
+    verifyTurboPaySignature({
+      ...callbackFields,
+      sign: 'f5a61a8f2487ff03e3ae85bb7174daef',
+    }, 'I9h4luCVUiKKcZm9al1ZupANHHbNj3HG'),
+    true,
+  );
+  assert.equal(verifyTurboPaySignature({ ...callbackFields, sign: 'invalid' }, 'test-key'), false);
+});
+
+test('restricts TurboPay callbacks to the configured source IP', () => {
+  assert.equal(isTurboPayCallbackIpAllowed('34.143.182.198', '34.143.182.198'), true);
+  assert.equal(isTurboPayCallbackIpAllowed('::ffff:34.143.182.198', '34.143.182.198'), true);
+  assert.equal(isTurboPayCallbackIpAllowed('34.143.182.199', '34.143.182.198'), false);
+  assert.equal(isTurboPayCallbackIpAllowed(undefined, '34.143.182.198'), false);
+  assert.equal(isTurboPayCallbackIpAllowed('34.143.182.198', undefined), false);
+});
+
 test('retains TurboPay rejection status and message for admin diagnostics', async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async () => new Response(
@@ -64,7 +112,7 @@ test('retains TurboPay rejection status and message for admin diagnostics', asyn
 
   try {
     await assert.rejects(
-      createTurboPayPayout('https://merchant.turbopay.ph', { merchant: 'M100001' }),
+      createTurboPayPayout('https://admin.turbopay.ph', { merchant: 'M100001' }),
       (error: unknown) => {
         assert.ok(error instanceof TurboPayPayoutRejectedError);
         assert.equal(error.httpStatus, 403);
@@ -104,13 +152,13 @@ test('reports missing payout environment settings without exposing credentials',
 test('loads a valid payout configuration from the backend environment', () => {
   withPayoutEnvironment({
     TURBOPAY_ENABLED: 'true',
-    TURBOPAY_API_URL: 'https://merchant.turbopay.ph',
+    TURBOPAY_API_URL: 'https://admin.turbopay.ph',
     TURBOPAY_MERCHANT_ID: 'merchant-test',
     TURBOPAY_MERCHANT_KEY: 'secret-test',
     TURBOPAY_WITHDRAWAL_CALLBACK_URL: 'https://api.example.com/api/payments/turbopay/withdrawal-callback',
   }, () => {
     assert.deepEqual(getTurboPayPayoutConfig(), {
-      apiUrl: 'https://merchant.turbopay.ph',
+      apiUrl: 'https://admin.turbopay.ph',
       merchantId: 'merchant-test',
       merchantKey: 'secret-test',
       callbackUrl: 'https://api.example.com/api/payments/turbopay/withdrawal-callback',
