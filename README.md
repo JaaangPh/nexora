@@ -129,7 +129,7 @@ The Marathon screen is retained as a design preview only. Team creation, invitat
 
 ## 💳 TurboPay Deposit Setup
 
-Deposits are created by the Express backend and stored as pending Firestore transactions. The app does not credit balances from the payment-creation response: the callback at `POST /api/payments/turbopay/callback` must pass TurboPay's MD5 signature, merchant, order, status, and exact amount checks before Firestore credits the account. Repeated success callbacks are idempotent.
+Deposits are created by the Express backend and stored as pending Firestore transactions. Deposit and payout requests and callbacks require TurboPay's HMAC-SHA256 signature. Legacy MD5 callbacks are rejected. Repeated success callbacks are idempotent.
 
 Configure these backend-only environment variables in the deployment hosting the Express API:
 

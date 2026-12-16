@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { isTurboPayPayoutBankCode, TurboPayPayoutBankCode } from '../../shared/turbopayBanks.js';
 
 export type TurboPayPayload = Record<string, string | number>;
@@ -147,26 +147,36 @@ export class TurboPayPayoutRejectedError extends Error {
   }
 }
 
-export function createTurboPaySignature(payload: TurboPayPayload, merchantKey: string): string {
-  const canonicalPayload = Object.keys(payload)
-    .filter((key) => key !== 'sign')
+function canonicalizePayload(payload: TurboPayPayload, excludedKeys: ReadonlySet<string>): string {
+  return Object.keys(payload)
+    .filter((key) => !excludedKeys.has(key))
     .sort()
     .map((key) => `${key}=${String(payload[key])}`)
     .join('&');
+}
 
-  return createHash('md5')
-    .update(`${canonicalPayload}&key=${merchantKey}`, 'utf8')
+export function createTurboPaySignature(payload: TurboPayPayload, merchantKey: string): string {
+  const canonicalPayload = canonicalizePayload(payload, new Set(['sign']));
+
+  return createHmac('sha256', merchantKey)
+    .update(canonicalPayload, 'utf8')
     .digest('hex');
 }
 
 export function verifyTurboPaySignature(payload: TurboPayPayload, merchantKey: string): boolean {
   const suppliedSignature = payload.sign;
-  if (typeof suppliedSignature !== 'string' || !/^[a-fA-F0-9]{32}$/.test(suppliedSignature)) {
+  if (typeof suppliedSignature !== 'string' || !/^[a-fA-F0-9]{64}$/.test(suppliedSignature)) {
     return false;
   }
 
-  const expected = Buffer.from(createTurboPaySignature(payload, merchantKey), 'hex');
   const supplied = Buffer.from(suppliedSignature, 'hex');
+  const callbackExcludedKeys = new Set(['sign', 'signature', 'ip', 'remark']);
+  const expected = Buffer.from(
+    createHmac('sha256', merchantKey)
+      .update(canonicalizePayload(payload, callbackExcludedKeys), 'utf8')
+      .digest('hex'),
+    'hex',
+  );
   return supplied.length === expected.length && timingSafeEqual(supplied, expected);
 }
 

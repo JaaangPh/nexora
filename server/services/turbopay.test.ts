@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  createTurboPaySignature,
   createTurboPayPayout,
   getTurboPayPayoutBankCode,
   getTurboPayPayoutConfig,
   TurboPayPayoutConfigError,
   TurboPayPayoutRejectedError,
+  verifyTurboPaySignature,
 } from './turbopay.js';
 import {
   isTurboPayPayoutBankCode,
@@ -53,6 +55,51 @@ test('validates every bank code in the shared payout directory', () => {
     assert.equal(isTurboPayPayoutBankCode(bank.code), true, bank.name);
   }
   assert.equal(isTurboPayPayoutBankCode('not-a-bank'), false);
+});
+
+test('creates the documented HMAC-SHA256 request signature', () => {
+  assert.equal(
+    createTurboPaySignature(
+      { k1: 123, k3: 456, k2: 'abc' },
+      'I9h4luCVUiKKcZm9al1ZupANHHbNj3HG',
+    ),
+    'c0ba5c1fbac386607b2da3909c31086eb7bce92de2656f01b8646c7d5217a218',
+  );
+});
+
+test('verifies HMAC callbacks and rejects MD5 signatures', () => {
+  const callbackFields = {
+    k1: 123,
+    k3: 456,
+    k2: 'abc',
+    signature: 'meta',
+    ip: '127.0.0.1',
+    remark: 'memo',
+  };
+  const merchantKey = 'I9h4luCVUiKKcZm9al1ZupANHHbNj3HG';
+
+  assert.equal(
+    verifyTurboPaySignature({
+      ...callbackFields,
+      sign: 'c0ba5c1fbac386607b2da3909c31086eb7bce92de2656f01b8646c7d5217a218',
+    }, merchantKey),
+    true,
+  );
+  assert.equal(
+    verifyTurboPaySignature({
+      ...callbackFields,
+      sign: 'f5a61a8f2487ff03e3ae85bb7174daef',
+    }, merchantKey),
+    false,
+  );
+  assert.equal(
+    verifyTurboPaySignature({
+      ...callbackFields,
+      sign: '0bad46f5b49e4144e63609d3f4646e5d',
+    }, merchantKey),
+    false,
+  );
+  assert.equal(verifyTurboPaySignature({ ...callbackFields, sign: 'invalid' }, merchantKey), false);
 });
 
 test('retains TurboPay rejection status and message for admin diagnostics', async () => {
