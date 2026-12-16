@@ -1,3 +1,5 @@
+import { config } from '../config/config.js';
+
 /**
  * Cloudflare Turnstile token validation service
  */
@@ -6,7 +8,11 @@ export async function verifyTurnstileToken(
   token?: string,
   remoteIp?: string
 ): Promise<{ success: boolean; error?: string }> {
-  const secretKey = process.env.TURNSTILE_SECRET_KEY;
+  // Match the frontend's public test site key during local development.
+  const secretKey =
+    config.nodeEnv === 'development'
+      ? '1x0000000000000000000000000000000AA'
+      : process.env.TURNSTILE_SECRET_KEY;
 
   // If secret key is not set yet in .env, log a warning and don't block the request
   if (!secretKey || secretKey.trim() === '') {

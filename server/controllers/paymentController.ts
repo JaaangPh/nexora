@@ -61,7 +61,6 @@ function toSafeGatewayPayload(value: unknown): TurboPayPayload | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const payload: TurboPayPayload = {};
   for (const [key, field] of Object.entries(value)) {
-    if (key === 'remark' && field === null) continue;
     if (typeof field !== 'string' && typeof field !== 'number') return null;
     payload[key] = field;
   }

@@ -31,8 +31,9 @@ interface TurnstileWidgetProps {
   resetTrigger?: number | string;
 }
 
-const DEFAULT_SITE_KEY =
-  import.meta.env.VITE_TURNSTILE_SITE_KEY || '0x4AAAAAAFjRW6k22J4ael3n';
+const DEFAULT_SITE_KEY = import.meta.env.MODE === 'development'
+  ? '1x00000000000000000000AA'
+  : import.meta.env.VITE_TURNSTILE_SITE_KEY || '0x4AAAAAAFjRW6k22J4ael3n';
 
 export const TurnstileWidget: React.FC<TurnstileWidgetProps> = ({
   siteKey = DEFAULT_SITE_KEY,
