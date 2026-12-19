@@ -24,6 +24,12 @@ import {
 import { authMiddleware } from '../middleware/auth.js';
 import { authLimiter } from '../middleware/rateLimiter.js';
 import {
+  getVrsAccountController,
+  settleVrsCronController,
+  stakeRunnersController,
+  unstakeRunnersController,
+} from '../controllers/vrsController.js';
+import {
   beginWithdrawalTotpSetup,
   createWithdrawal,
   getWithdrawalHistory,
@@ -46,6 +52,13 @@ const withdrawalCodeLimiter = rateLimit({
   legacyHeaders: false,
   message: { success: false, message: 'Too many withdrawal verification attempts. Please wait and try again.' },
 });
+const vrsSettlementLimiter = rateLimit({
+  windowMs: 30_000,
+  limit: 1,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'VRS rewards were checked recently. Please wait before retrying.' },
+});
 
 // Public Authentication endpoints with rate limiting
 router.post('/register', authLimiter, register);
@@ -57,6 +70,10 @@ router.get('/me', authMiddleware, getMe);
 router.get('/runner-prices', getPublicRunnerPrices);
 router.get('/runner-rules', getPublicRunnerRules);
 router.get('/announcement', getPublicAnnouncement);
+router.get('/vrs/settle', vrsSettlementLimiter, settleVrsCronController);
+router.get('/vrs', authMiddleware, getVrsAccountController);
+router.post('/vrs/stake', authMiddleware, stakeRunnersController);
+router.post('/vrs/unstake', authMiddleware, unstakeRunnersController);
 router.get('/referrals', authMiddleware, getReferralStats);
 router.get('/workout', authMiddleware, getWorkoutSnapshot);
 router.put('/workout', authMiddleware, saveWorkoutSnapshot);

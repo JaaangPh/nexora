@@ -1,5 +1,5 @@
 import { Capacitor } from '@capacitor/core';
-import { AuthResponse, InviteValidationResponse, InviteCodeItem, OwnedRunner, User } from '../types/auth';
+import { AuthResponse, InviteValidationResponse, InviteCodeItem, OwnedRunner, RunnerStake, User } from '../types/auth';
 import { WorkoutSnapshot } from '../types/workout';
 import type { AnnouncementContent } from '../../shared/announcement';
 import {
@@ -79,6 +79,13 @@ export interface RunnerRule {
   kmLimitPerDay: number;
   healthLimit: number;
   repairCost: number;
+}
+
+export interface VrsAccount {
+  balance: number;
+  ownedRunners: (OwnedRunner | string)[];
+  runnerCooldowns: Record<string, number>;
+  runnerStake: RunnerStake | null;
 }
 
 export type RunnerRules = Record<'snk-1' | 'snk-2' | 'snk-3' | 'snk-4', RunnerRule>;
@@ -238,6 +245,28 @@ export const api = {
       method: 'GET',
     });
     return result.prices;
+  },
+
+  async getVrsAccount(): Promise<VrsAccount> {
+    const result = await request<{ success: boolean; user: VrsAccount }>('/api/auth/vrs', {
+      method: 'GET',
+    });
+    return result.user;
+  },
+
+  async stakeRunners(runnerIds: string[]): Promise<VrsAccount> {
+    const result = await request<{ success: boolean; user: VrsAccount }>('/api/auth/vrs/stake', {
+      method: 'POST',
+      body: JSON.stringify({ runnerIds }),
+    });
+    return result.user;
+  },
+
+  async unstakeRunners(): Promise<VrsAccount> {
+    const result = await request<{ success: boolean; user: VrsAccount }>('/api/auth/vrs/unstake', {
+      method: 'POST',
+    });
+    return result.user;
   },
 
   async login(phoneNumber: string, password: string, turnstileToken?: string): Promise<AuthResponse> {

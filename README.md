@@ -29,6 +29,12 @@ For each selected runner, the calculation is **eligible distance × reward rate*
 
 These are the values currently configured in the app and may change. They are not guaranteed earnings: a workout must pass plausibility checks, daily eligible distance is capped per runner, and cooldowns or account rules may limit use. Each runner used in a completed workout receives a 12-hour cooldown. Rewards are credited once after a successful **End & Earn** submission. Client-submitted GPS or step data may be fabricated despite plausibility checks.
 
+## Virtual Runner Staking (VRS)
+
+VRS is available at `/vrs` and is intentionally not listed in the dashboard navigation. Members can stake one or more owned Runners as a single batch; the configured daily rewards are ₱20 for Cobalt Aero Walker (`snk-1`), ₱45 for Bio Surge Trainer (`snk-2`), ₱100 for Cobalt Aero Jogger (`snk-3`), and ₱150 for Vortex Blaze Sprint (`snk-4`). The batch pays its combined reward every 24 hours, with overdue periods settled automatically. Unstaking releases the entire batch and puts those Runners on a 24-hour Track cooldown.
+
+The backend runs a minute-level reward sweep when hosted as a persistent Node.js process. For Vercel deployments, configure a cron-job.org GET job for `https://<your-domain>/api/auth/vrs/settle` to run every minute. The endpoint only credits rewards that have reached their stored 24-hour due time, returns no member data, and is rate-limited. Do not send account credentials, bearer tokens, or other secrets with this request.
+
 ## Pausing and using another device
 
 Workout progress is stored on the device and synced to the account when a connection is available. If a member signs in to the same account on another device, the account's active workout is automatically paused, and the new device restores the saved workout progress. The previous device cannot overwrite the account snapshot after its session is replaced.

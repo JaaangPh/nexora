@@ -14,6 +14,15 @@ export interface User {
   ownedRunners?: (OwnedRunner | string)[];
   equippedRunnerId?: string;
   runnerCooldowns?: Record<string, number>;
+  runnerStake?: RunnerStake;
+}
+
+export interface RunnerStake {
+  status: 'active';
+  runnerIds: string[];
+  startedAt: number;
+  nextRewardAt: number;
+  dailyRewardCents: number;
 }
 
 export interface OwnedRunner {

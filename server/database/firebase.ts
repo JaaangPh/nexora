@@ -132,6 +132,13 @@ export interface FirestoreUser {
   ownedRunners?: (OwnedRunner | string)[];
   equippedRunnerId?: string;
   runnerCooldowns?: Record<string, number>;
+  runnerStake?: {
+    status: 'active';
+    runnerIds: string[];
+    startedAt: number;
+    nextRewardAt: number;
+    dailyRewardCents: number;
+  };
   payoutAccounts?: PayoutAccount[];
   activeSessionId?: string | null;
   workoutSnapshot?: Record<string, unknown>;
@@ -724,6 +731,17 @@ export async function updateUserWorkoutSnapshot(
         instances.find((runner) => runner.id === runnerId || runner.runnerId === runnerId)
       );
       if (selected.some((runner) => !runner)) throw new Error('RUNNER_NOT_OWNED');
+      if (selected.some((runner) =>
+        runner && Number(user.runnerCooldowns?.[runner.id] || 0) > Date.now()
+      )) {
+        throw new Error('RUNNER_ON_COOLDOWN');
+      }
+      const stakedRunnerIds = Array.isArray(user.runnerStake?.runnerIds)
+        ? user.runnerStake.runnerIds
+        : [];
+      if (selected.some((runner) => runner && stakedRunnerIds.includes(runner.id))) {
+        throw new Error('RUNNER_STAKED');
+      }
       const healthById = new Map<string, number>();
       for (const runner of selected) {
         if (!runner) continue;

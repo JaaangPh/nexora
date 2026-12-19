@@ -422,6 +422,7 @@ export async function login(req: Request, res: Response): Promise<void> {
         ownedRunners: user.ownedRunners || [],
         equippedRunnerId: user.equippedRunnerId,
         runnerCooldowns: user.runnerCooldowns || {},
+        runnerStake: user.runnerStake,
       },
     });
   } catch (error: any) {
@@ -483,6 +484,7 @@ export async function getMe(req: AuthRequest, res: Response): Promise<void> {
         ownedRunners: user.ownedRunners || [],
         equippedRunnerId: user.equippedRunnerId,
         runnerCooldowns: user.runnerCooldowns || {},
+        runnerStake: user.runnerStake,
       },
     });
   } catch (error: any) {
@@ -681,6 +683,14 @@ export async function saveWorkoutSnapshot(req: AuthRequest, res: Response): Prom
       res.status(409).json({ success: false, message: 'A selected Runner needs repair before it can be used.' });
       return;
     }
+    if (error instanceof Error && error.message === 'RUNNER_STAKED') {
+      res.status(409).json({ success: false, message: 'A staked Runner cannot be used on Track.' });
+      return;
+    }
+    if (error instanceof Error && error.message === 'RUNNER_ON_COOLDOWN') {
+      res.status(409).json({ success: false, message: 'A Runner on cooldown cannot be used on Track yet.' });
+      return;
+    }
     if (error instanceof Error && (error.message === 'RUNNER_NOT_OWNED' || error.message === 'NO_RUNNERS_SELECTED')) {
       res.status(400).json({ success: false, message: 'Choose an available Runner that you own.' });
       return;
@@ -765,6 +775,7 @@ export async function updateUsername(req: AuthRequest, res: Response): Promise<v
         ownedRunners: updatedUser!.ownedRunners || [],
         equippedRunnerId: updatedUser!.equippedRunnerId,
         runnerCooldowns: updatedUser!.runnerCooldowns || {},
+        runnerStake: updatedUser!.runnerStake,
       },
     });
   } catch (error: any) {
@@ -884,6 +895,7 @@ export async function updateRunners(req: AuthRequest, res: Response): Promise<vo
         ownedRunners: updatedUser!.ownedRunners || [],
         equippedRunnerId: updatedUser!.equippedRunnerId,
         runnerCooldowns: updatedUser!.runnerCooldowns || {},
+        runnerStake: updatedUser!.runnerStake,
       },
     });
   } catch (error: any) {

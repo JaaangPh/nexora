@@ -6,6 +6,7 @@ import { initFirebaseDatabase } from './database/firebase.js';
 import authRoutes from './routes/authRoutes.js';
 import paymentRoutes from './routes/paymentRoutes.js';
 import adminRoutes from './routes/adminRoutes.js';
+import { settleDueVrsRewards } from './services/vrsService.js';
 
 const app = express();
 
@@ -43,6 +44,17 @@ app.use(cookieParser());
 initFirebaseDatabase().catch((err) => {
   console.error('[Firebase Init Error]', err);
 });
+
+if (!process.env.VERCEL) {
+  const settleRewards = () => {
+    void settleDueVrsRewards().catch((error: unknown) => {
+      console.error('[VRS Reward Scheduler Error]', error);
+    });
+  };
+  const vrsRewardInterval = setInterval(settleRewards, 60_000);
+  vrsRewardInterval.unref();
+  settleRewards();
+}
 
 // Health Check (support both /api/health and /health)
 app.get(['/api/health', '/health'], (req, res) => {

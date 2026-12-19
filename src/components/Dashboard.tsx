@@ -39,6 +39,7 @@ import { MyRecordTab } from './myrecord';
 import { AppModal } from './app';
 import { MarathonTab } from './marathon';
 import { WithdrawTab } from './withdraw';
+import { VrsTab } from './vrs';
 
 interface DashboardProps {
   user: User;
@@ -46,7 +47,7 @@ interface DashboardProps {
   onUpdateUser?: (user: User) => void;
 }
 
-type NavTab = 'home' | 'market' | 'track' | 'team' | 'marathon' | 'me' | 'myrunners' | 'myrecord';
+type NavTab = 'home' | 'market' | 'track' | 'team' | 'marathon' | 'me' | 'myrunners' | 'myrecord' | 'vrs';
 
 interface WithdrawalStatusNotification {
   orderId: string;
@@ -58,6 +59,7 @@ function getTabFromUrl(): NavTab {
   const path = window.location.pathname.toLowerCase();
   const hash = window.location.hash.toLowerCase();
 
+  if (path.startsWith('/vrs') || hash.includes('/vrs') || hash === '#vrs') return 'vrs';
   if (path.startsWith('/me') || hash.includes('/me') || hash === '#me') return 'me';
   if (path.startsWith('/myrunners') || hash.includes('/myrunners') || hash === '#myrunners') return 'myrunners';
   if (path.startsWith('/myrecord') || hash.includes('/myrecord') || hash === '#myrecord') return 'myrecord';
@@ -552,6 +554,9 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUpdateUs
 
           {activeTab === 'myrecord' && (
             <MyRecordTab onBack={() => handleTabSelect('me')} />
+          )}
+          {activeTab === 'vrs' && (
+            <VrsTab user={user} onUpdateUser={onUpdateUser} />
           )}
 
         </div>

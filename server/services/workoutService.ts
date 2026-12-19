@@ -42,6 +42,9 @@ function validateCompletedWorkout(
       validSelection = false;
       continue;
     }
+    if (user.runnerStake?.runnerIds?.includes(runner.id || runner.runnerId || id)) {
+      validSelection = false;
+    }
     selectedRunnersById.set(runner.id || runner.runnerId || id, runner);
   }
   const selectedRunners = [...selectedRunnersById.values()];

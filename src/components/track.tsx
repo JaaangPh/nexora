@@ -110,7 +110,10 @@ export const TrackTab: React.FC<TrackTabProps> = ({
     runnerInstances.find((runner) => runner.id === runnerId || runner.runnerId === runnerId)?.id || runnerId
   );
   const availableOwnedRunners = ownedRunners.filter((runner) => runner.health > 0);
-  const eligibleOwnedRunners = availableOwnedRunners.filter((runner) => (user?.runnerCooldowns?.[runner.id] || 0) <= Date.now());
+  const eligibleOwnedRunners = availableOwnedRunners.filter((runner) =>
+    (user?.runnerCooldowns?.[runner.id] || 0) <= Date.now() &&
+    !user?.runnerStake?.runnerIds.includes(runner.id)
+  );
 
   // Determine initial selected runner
   const [selectedRunnerIds, setSelectedRunnerIds] = useState<string[]>(() => {
@@ -151,7 +154,7 @@ export const TrackTab: React.FC<TrackTabProps> = ({
         : eligibleOwnedRunners[0]?.id;
       return fallbackId ? [fallbackId] : [];
     });
-  }, [user?.equippedRunnerId, user?.runnerCooldowns, user?.ownedRunners, runnerInventoryKey, runnerRules, showFinishModal]);
+  }, [user?.equippedRunnerId, user?.runnerCooldowns, user?.runnerStake, user?.ownedRunners, runnerInventoryKey, runnerRules, showFinishModal]);
 
   const selectedRunners = ownedRunners.filter((runner) => selectedRunnerIds.includes(runner.id));
   const selectedRunnerNames = selectedRunners.map((runner) => `${runner.name} ${runner.serial}`).join(' + ');
@@ -1382,7 +1385,7 @@ export const TrackTab: React.FC<TrackTabProps> = ({
               <div className="space-y-2">
                 <div className="flex items-center justify-between text-xs px-1">
                   <span className="text-slate-400 font-bold uppercase tracking-wider text-[10px]">
-                    Choose Runners ({availableOwnedRunners.length} Available)
+                    Choose Runners ({availableOwnedRunners.length} Owned)
                   </span>
                   {selectedRunners.length > 0 && (
                     <span className="text-cyan-400 font-extrabold text-[10px]">
@@ -1407,19 +1410,23 @@ export const TrackTab: React.FC<TrackTabProps> = ({
                   {availableOwnedRunners.map((runner) => {
                     const isSelected = selectedRunnerIds.includes(runner.id);
                     const cdInfo = getRunnerCooldown(runner.id);
+                    const isStaked = user?.runnerStake?.runnerIds.includes(runner.id) || false;
 
                     return (
                       <button
                         key={runner.id}
                         type="button"
+                        disabled={cdInfo.isCooling || isStaked}
                         aria-pressed={isSelected}
                         onClick={() => setSelectedRunnerIds((current) => {
                           if (current.includes(runner.id)) return current.filter((id) => id !== runner.id);
-                          if (cdInfo.isCooling) return current;
+                          if (cdInfo.isCooling || isStaked) return current;
                           return [...current, runner.id];
                         })}
                         className={`p-2.5 rounded-2xl border text-left transition-all relative flex flex-col justify-between ${
-                          isSelected && cdInfo.isCooling
+                          isStaked
+                            ? 'bg-[#12151D] border-[#D8FD2F]/20 opacity-60 cursor-not-allowed'
+                            : isSelected && cdInfo.isCooling
                             ? 'bg-red-950/30 border-red-500/50'
                             : cdInfo.isCooling
                             ? 'bg-[#12151D] border-red-500/30 opacity-60 cursor-not-allowed'
@@ -1451,7 +1458,12 @@ export const TrackTab: React.FC<TrackTabProps> = ({
                           <span className={runner.health < 5 ? 'text-amber-300' : 'text-rose-300'}>
                             {runner.health}/{runner.healthLimit} HP
                           </span>
-                          {cdInfo.isCooling ? (
+                          {isStaked ? (
+                            <span className="text-[#D8FD2F] flex items-center gap-0.5 font-mono">
+                              <Lock className="w-2.5 h-2.5" />
+                              VRS STAKED
+                            </span>
+                          ) : cdInfo.isCooling ? (
                             <span className="text-red-400 flex items-center gap-0.5 font-mono">
                               <Hourglass className="w-2.5 h-2.5" />
                               {cdInfo.remaining}

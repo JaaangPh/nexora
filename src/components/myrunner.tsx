@@ -121,6 +121,7 @@ export const MyRunnerTab: React.FC<MyRunnerTabProps> = ({ user, onUpdateUser, on
       <div className="space-y-3">
         {ownedRunners.map((runner) => {
           const isEquipped = user.equippedRunnerId === runner.id;
+          const isStaked = user.runnerStake?.runnerIds.includes(runner.id) || false;
           const cooldownUntil = user.runnerCooldowns?.[runner.id] || 0;
           const cooldownText = getCooldownText(cooldownUntil);
           const isUpdating = updatingRunnerId === runner.id;
@@ -164,7 +165,7 @@ export const MyRunnerTab: React.FC<MyRunnerTabProps> = ({ user, onUpdateUser, on
                 </div>
                 <button
                   type="button"
-                  disabled={isUpdating || !!cooldownText}
+                  disabled={isUpdating || !!cooldownText || isStaked}
                   onClick={() => {
                     if (isEquipped) onNavigateTab('track');
                     else void equipRunner(runner.id);
@@ -176,7 +177,7 @@ export const MyRunnerTab: React.FC<MyRunnerTabProps> = ({ user, onUpdateUser, on
                   }`}
                 >
                   {isEquipped ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Footprints className="h-3.5 w-3.5" />}
-                  {isUpdating ? 'Selecting...' : isEquipped ? 'Use in Track' : 'Select for Track'}
+                  {isUpdating ? 'Selecting...' : isStaked ? 'Staked in VRS' : isEquipped ? 'Use in Track' : 'Select for Track'}
                 </button>
                 {missingHealth > 0 && (
                   <div className="mt-2">
