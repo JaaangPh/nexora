@@ -961,6 +961,124 @@ export async function getAdminActiveWorkouts(req: AdminRequest, res: Response): 
   }
 }
 
+export async function getAdminVrs(req: AdminRequest, res: Response): Promise<void> {
+  if (req.adminRole !== 'admin') {
+    res.status(403).json({ success: false, message: 'Only administrators can view VRS rewards.' });
+    return;
+  }
+
+  try {
+    const [activeStakeSnapshot, rewardSnapshot] = await Promise.all([
+      firestore.collection('users').where('runnerStake.status', '==', 'active').get(),
+      firestore.collection('wallet_transactions').where('type', '==', 'vrs_reward').get(),
+    ]);
+
+    const userIds = [...new Set([
+      ...activeStakeSnapshot.docs.map((document) => document.id),
+      ...rewardSnapshot.docs
+        .map((document) => document.data().userId)
+        .filter((userId): userId is string => typeof userId === 'string'),
+    ])];
+    const userSnapshots = await Promise.all(
+      userIds.map((userId) => firestore.collection('users').doc(userId).get()),
+    );
+    const users = new Map(userSnapshots.map((document) => [document.id, document.data() || {}]));
+    const runnerNames: Record<string, string> = {
+      'snk-1': 'Cyber Aero Walker',
+      'snk-2': 'Bio Surge Trainer',
+      'snk-3': 'Cobalt Aero Jogger',
+      'snk-4': 'Vortex Blaze Sprint',
+      '1': 'Cyber Aero Walker',
+      '2': 'Bio Surge Trainer',
+      '3': 'Cobalt Aero Jogger',
+      '4': 'Vortex Blaze Sprint',
+    };
+
+    const runnerMapCache = new Map<string, Map<string, { runnerId: string; serial: string }>>();
+    const getRunnerLabels = (userId: string, runnerIds: unknown): string[] => {
+      if (!Array.isArray(runnerIds)) return [];
+      let byInstanceId = runnerMapCache.get(userId);
+      if (!byInstanceId) {
+        byInstanceId = new Map<string, { runnerId: string; serial: string }>();
+        const ownedRunners = users.get(userId)?.ownedRunners;
+        if (Array.isArray(ownedRunners)) {
+          for (const runner of ownedRunners) {
+            if (typeof runner === 'string') {
+              byInstanceId.set(runner, { runnerId: runner, serial: '' });
+            } else if (runner && typeof runner === 'object') {
+              const item = runner as Record<string, unknown>;
+              const instanceId = typeof item.id === 'string' ? item.id : item.runnerId;
+              if (typeof instanceId === 'string' && typeof item.runnerId === 'string') {
+                byInstanceId.set(instanceId, {
+                  runnerId: item.runnerId,
+                  serial: typeof item.serial === 'string' ? item.serial : '',
+                });
+              }
+            }
+          }
+        }
+        runnerMapCache.set(userId, byInstanceId);
+      }
+
+      return runnerIds.flatMap((id) => {
+        if (typeof id !== 'string') return [];
+        const runner = byInstanceId.get(id);
+        const name = runnerNames[runner?.runnerId || id];
+        const label = name || 'Runner';
+        return [`${label}${runner?.serial ? ` (${runner.serial})` : ''}`];
+      });
+    };
+
+    const activeVrs = activeStakeSnapshot.docs.flatMap((document) => {
+      const user = users.get(document.id) || {};
+      const stake = user.runnerStake;
+      if (!stake || typeof stake !== 'object' || Array.isArray(stake)) return [];
+      const record = stake as Record<string, unknown>;
+      return [{
+        userId: document.id,
+        username: typeof user.username === 'string' ? user.username : 'Member',
+        steporaId: displayedNexoraId(
+          typeof user.referralCode === 'string' ? user.referralCode : undefined,
+          document.id,
+        ),
+        runners: getRunnerLabels(document.id, record.runnerIds),
+        dailyReward: Number.isFinite(Number(record.dailyRewardCents))
+          ? Number(record.dailyRewardCents) / 100
+          : 0,
+        startedAt: toIsoDate(record.startedAt),
+        nextRewardAt: toIsoDate(record.nextRewardAt),
+      }];
+    }).sort((first, second) => Date.parse(second.startedAt) - Date.parse(first.startedAt));
+
+    const rewardHistory = rewardSnapshot.docs.map((document) => {
+      const record = document.data();
+      const userId = typeof record.userId === 'string' ? record.userId : '';
+      const user = users.get(userId) || {};
+      const amount = Number.isFinite(Number(record.amount))
+        ? Number(record.amount)
+        : Number.isFinite(Number(record.amountCents)) ? Number(record.amountCents) / 100 : 0;
+      return {
+        id: String(record.id || document.id),
+        userId,
+        username: typeof user.username === 'string' ? user.username : 'Member',
+        steporaId: displayedNexoraId(
+          typeof user.referralCode === 'string' ? user.referralCode : undefined,
+          userId,
+        ),
+        runners: getRunnerLabels(userId, record.runnerIds),
+        amount,
+        periods: Number.isSafeInteger(Number(record.periods)) ? Number(record.periods) : 1,
+        createdAt: toIsoDate(record.createdAt),
+      };
+    }).sort((first, second) => Date.parse(second.createdAt) - Date.parse(first.createdAt));
+
+    res.json({ success: true, activeVrs, rewardHistory });
+  } catch (error) {
+    console.error('[Admin VRS Listing Error]', error);
+    res.status(500).json({ success: false, message: 'Could not load VRS rewards.' });
+  }
+}
+
 export async function forceStopAdminUserWorkout(req: AdminRequest, res: Response): Promise<void> {
   if (req.adminRole !== 'admin') {
     res.status(403).json({ success: false, message: 'Only administrators can force stop workouts.' });

@@ -7,6 +7,7 @@ import {
   getAdminAccounts,
   getAdminAnnouncement,
   getAdminActiveWorkouts,
+  getAdminVrs,
   getAdminTransactions,
   getAdminRunnerPrices,
   getAdminRunnerRules,
@@ -41,6 +42,7 @@ router.get('/runner-rules', adminSessionMiddleware, getAdminRunnerRules);
 router.put('/runner-rules', adminSessionMiddleware, updateAdminRunnerRule);
 router.post('/runners/grant', adminSessionMiddleware, grantAdminRunner);
 router.get('/active-workouts', adminSessionMiddleware, getAdminActiveWorkouts);
+router.get('/vrs', adminSessionMiddleware, getAdminVrs);
 router.get('/announcement', adminSessionMiddleware, getAdminAnnouncement);
 router.put('/announcement', adminSessionMiddleware, updateAdminAnnouncement);
 router.post('/announcement', adminSessionMiddleware, updateAdminAnnouncement);
