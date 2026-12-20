@@ -23,6 +23,7 @@ import {
   Play,
   Bell,
   Megaphone,
+  LockKeyhole,
 } from 'lucide-react';
 import { User } from '../types/auth';
 import { BrandLogo } from './BrandLogo';
@@ -613,7 +614,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUpdateUs
       )}
 
       {/* ======================================================== */}
-      {/* BOTTOM NAVIGATION BAR (HOME MARKET TRACK TEAM ME)        */}
+      {/* BOTTOM NAVIGATION BAR (HOME MARKET STAKING TRACK TEAM ME) */}
       {/* ======================================================== */}
       <nav
         aria-label="Bottom Navigation"
@@ -622,6 +623,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUpdateUs
         {[
           { id: 'home', label: 'HOME', icon: Home },
           { id: 'market', label: 'MARKET', icon: ShoppingBag },
+          { id: 'vrs', label: 'STAKING', icon: LockKeyhole },
           { id: 'track', label: 'TRACK', icon: Footprints },
           { id: 'team', label: 'TEAM', icon: Users },
           { id: 'me', label: 'ME', icon: UserIcon },
