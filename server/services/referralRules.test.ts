@@ -1,56 +1,65 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  DIRECT_REFERRAL_REWARD_AMOUNT,
+  DIRECT_REFERRAL_REWARD_PERCENTAGE,
   getReferralRewards,
-  isEligibleForReferralReward,
   MAX_REFERRAL_REWARD_GENERATION,
-  UPLINE_REFERRAL_REWARD_AMOUNT,
+  REPEAT_REFERRAL_REWARD_AMOUNT,
+  UPLINE_REFERRAL_REWARD_PERCENTAGE,
 } from './referralRules.js';
 
-test('direct referrals earn 100 and second- and third-generation referrals earn 50', () => {
-  assert.equal(DIRECT_REFERRAL_REWARD_AMOUNT, 100);
-  assert.equal(UPLINE_REFERRAL_REWARD_AMOUNT, 50);
+test('first runner purchases pay 20% to direct referrals and 10% to two upline generations', () => {
+  assert.equal(DIRECT_REFERRAL_REWARD_PERCENTAGE, 20);
+  assert.equal(UPLINE_REFERRAL_REWARD_PERCENTAGE, 10);
   assert.equal(MAX_REFERRAL_REWARD_GENERATION, 3);
   assert.deepEqual(
-    getReferralRewards(['ben', 'paolo', 'fiona', 'rene'], 'buyer'),
+    getReferralRewards(['ben', 'paolo', 'fiona', 'rene'], 'buyer', 1000, false),
     [
-      { referrerId: 'ben', generation: 1, amount: 100 },
-      { referrerId: 'paolo', generation: 2, amount: 50 },
-      { referrerId: 'fiona', generation: 3, amount: 50 },
+      { referrerId: 'ben', generation: 1, amount: 200 },
+      { referrerId: 'paolo', generation: 2, amount: 100 },
+      { referrerId: 'fiona', generation: 3, amount: 100 },
     ]
+  );
+});
+
+test('percentage rewards are rounded to cents using the runner purchase price', () => {
+  assert.deepEqual(
+    getReferralRewards(['ben', 'paolo'], 'buyer', 123.45, false),
+    [
+      { referrerId: 'ben', generation: 1, amount: 24.69 },
+      { referrerId: 'paolo', generation: 2, amount: 12.35 },
+    ]
+  );
+});
+
+test('repeat runner purchases pay a flat 50 to the direct referrer only', () => {
+  assert.equal(REPEAT_REFERRAL_REWARD_AMOUNT, 50);
+  assert.deepEqual(
+    getReferralRewards(['ben', 'paolo', 'fiona'], 'buyer', 1000, true),
+    [{ referrerId: 'ben', generation: 1, amount: 50 }]
   );
 });
 
 test('does not reward ancestors beyond the third generation', () => {
   assert.deepEqual(
-    getReferralRewards(['ben', 'paolo', 'fiona', 'rene'], 'buyer').map(({ referrerId }) => referrerId),
+    getReferralRewards(['ben', 'paolo', 'fiona', 'rene'], 'buyer', 1000, false).map(({ referrerId }) => referrerId),
     ['ben', 'paolo', 'fiona']
   );
 });
 
 test('does not pay the same account twice in a cyclic or duplicated referral chain', () => {
   assert.deepEqual(
-    getReferralRewards(['ben', 'paolo', 'ben'], 'buyer'),
+    getReferralRewards(['ben', 'paolo', 'ben'], 'buyer', 1000, false),
     [
-      { referrerId: 'ben', generation: 1, amount: 100 },
-      { referrerId: 'paolo', generation: 2, amount: 50 },
+      { referrerId: 'ben', generation: 1, amount: 200 },
+      { referrerId: 'paolo', generation: 2, amount: 100 },
     ]
   );
-  assert.deepEqual(getReferralRewards(['buyer', 'ben'], 'buyer'), [
-    { referrerId: 'ben', generation: 2, amount: 50 },
+  assert.deepEqual(getReferralRewards(['buyer', 'ben'], 'buyer', 1000, false), [
+    { referrerId: 'ben', generation: 2, amount: 100 },
   ]);
 });
 
-test('a referred member is eligible until their first-purchase reward is claimed', () => {
-  assert.equal(isEligibleForReferralReward({ referredByUserId: 'referrer-1' }), true);
-  assert.equal(
-    isEligibleForReferralReward({ referredByUserId: 'referrer-1', referralRewardClaimed: true }),
-    false
-  );
-});
-
-test('members without a referrer are not eligible for a referral reward', () => {
-  assert.equal(isEligibleForReferralReward({}), false);
-  assert.equal(isEligibleForReferralReward({ referredByUserId: '' }), false);
+test('buyers without referrers do not generate rewards', () => {
+  assert.deepEqual(getReferralRewards([], 'buyer', 1000, false), []);
 });

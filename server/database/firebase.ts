@@ -11,7 +11,6 @@ import {
 } from '../services/workoutSnapshot.js';
 import {
   getReferralRewards,
-  isEligibleForReferralReward,
   MAX_REFERRAL_REWARD_GENERATION,
 } from '../services/referralRules.js';
 import {
@@ -123,7 +122,6 @@ export interface FirestoreUser {
   inviteCodeUsed?: string;
   referralCode: string;
   referredByUserId?: string;
-  referralRewardClaimed?: boolean;
   status: 'active' | 'suspended';
   createdAt: string;
   lastLoginAt?: string;
@@ -402,13 +400,15 @@ export async function purchaseUserRunner(
     const user = userDocument.data() as FirestoreUser | undefined;
     if (!user) throw new Error('ACCOUNT_NOT_FOUND');
 
+    const isRepeatPurchase = Array.isArray(user.ownedRunners) && user.ownedRunners.length > 0;
     const referrerIds: string[] = [];
     const referrerDocuments = new Map<string, FirebaseFirestore.DocumentSnapshot>();
-    if (isEligibleForReferralReward(user)) {
+    if (typeof user.referredByUserId === 'string' && user.referredByUserId.length > 0) {
       const seenReferrers = new Set([id]);
       let referrerId = user.referredByUserId;
 
-      for (let generation = 0; generation < MAX_REFERRAL_REWARD_GENERATION; generation += 1) {
+      const generationLimit = isRepeatPurchase ? 1 : MAX_REFERRAL_REWARD_GENERATION;
+      for (let generation = 0; generation < generationLimit; generation += 1) {
         if (!referrerId || seenReferrers.has(referrerId)) break;
         seenReferrers.add(referrerId);
 
@@ -420,7 +420,6 @@ export async function purchaseUserRunner(
         referrerId = (referrerDocument.data() as FirestoreUser).referredByUserId;
       }
     }
-    const referralRewards = getReferralRewards(referrerIds, id);
 
     const balance = Number(user.balance || 0);
     if (balance < price) throw new Error('INSUFFICIENT_BALANCE');
@@ -472,12 +471,12 @@ export async function purchaseUserRunner(
       health: healthLimit,
     };
     ownedRunners.push(purchasedRunner);
+    const referralRewards = getReferralRewards(referrerIds, id, price, isRepeatPurchase);
 
     transaction.update(userRef, {
       balance: Math.round((balance - price) * 100) / 100,
       ownedRunners,
       equippedRunnerId: purchasedRunner.id,
-      ...(referralRewards.length > 0 ? { referralRewardClaimed: true } : {}),
     });
 
     const purchaseTransactionId = `runner_purchase_${purchasedRunner.id}`;
@@ -496,9 +495,7 @@ export async function purchaseUserRunner(
       const referrerDocument = referrerDocuments.get(reward.referrerId);
       if (!referrerDocument) continue;
 
-      const rewardId = reward.generation === 1
-        ? `${id}_referral_reward`
-        : `${id}_referral_reward_${reward.referrerId}`;
+      const rewardId = `${id}_referral_reward_${purchasedRunner.id}_${reward.referrerId}`;
       transaction.update(referrerDocument.ref, { balance: FieldValue.increment(reward.amount) });
       transaction.create(firestore.collection('wallet_transactions').doc(rewardId), {
         id: rewardId,
@@ -507,7 +504,7 @@ export async function purchaseUserRunner(
         referredUserId: id,
         runnerId,
         generation: reward.generation,
-        amountCents: reward.amount * 100,
+        amountCents: Math.round(reward.amount * 100),
         amount: reward.amount,
         createdAt: Date.now(),
       });
