@@ -19,6 +19,14 @@ import { getRunnerPrices, readRunnerPricing, RUNNER_BASE_PRICES, saveRunnerPrici
 import { isRunnerId, readRunnerRules, saveRunnerRule } from '../services/runnerRules.js';
 import { forceStopWorkoutAndReward, WorkoutError } from '../services/workoutService.js';
 import {
+  getTelegramAnnouncementSettings,
+  saveTelegramAnnouncementSettings,
+  sendTelegramAnnouncementNow as sendTelegramAnnouncement,
+  TELEGRAM_ANNOUNCEMENT_INTERVALS,
+  TELEGRAM_ANNOUNCEMENT_MAX_IMAGE_LENGTH,
+  type TelegramAnnouncementDraft,
+} from '../services/telegramAnnouncement.js';
+import {
   createTurboPayPayout,
   createTurboPaySignature,
   getTurboPayPayoutBankCode,
@@ -566,6 +574,114 @@ export async function updateAdminAnnouncement(req: AdminRequest, res: Response):
   } catch (error) {
     console.error('[Admin Announcement Update Error]', error);
     res.status(500).json({ success: false, message: 'Could not update the announcement.' });
+  }
+}
+
+export async function getAdminTelegramAnnouncement(req: AdminRequest, res: Response): Promise<void> {
+  if (req.adminRole !== 'admin') {
+    res.status(403).json({ success: false, message: 'Only administrators can manage Telegram announcements.' });
+    return;
+  }
+  try {
+    const telegramAnnouncement = await getTelegramAnnouncementSettings();
+    const botConfigured = Boolean(
+      process.env.TELEGRAM_ANNOUNCEMENT_BOT_TOKEN?.trim()
+      || process.env.TELEGRAM_BOT_TOKEN?.trim(),
+    );
+    res.json({ success: true, telegramAnnouncement, botConfigured });
+  } catch (error) {
+    console.error('[Admin Telegram Announcement Error]', error);
+    res.status(500).json({ success: false, message: 'Could not load Telegram announcement settings.' });
+  }
+}
+
+function parseTelegramAnnouncementDraft(body: unknown): TelegramAnnouncementDraft | null {
+  if (!body || typeof body !== 'object') return null;
+  const input = body as Record<string, unknown>;
+  const chatId = typeof input.chatId === 'string' ? input.chatId.trim() : '';
+  const text = typeof input.text === 'string' ? input.text.trim() : '';
+  const imageUrl = typeof input.imageUrl === 'string' ? input.imageUrl.trim() : '';
+  const intervalMinutes = TELEGRAM_ANNOUNCEMENT_INTERVALS.find(
+    (interval) => interval === input.intervalMinutes,
+  );
+
+  const isValidChatId = /^-?\d{1,20}$/.test(chatId) || /^@[A-Za-z0-9_]{5,32}$/.test(chatId);
+  const isDataUrl = imageUrl.length <= TELEGRAM_ANNOUNCEMENT_MAX_IMAGE_LENGTH
+    && /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/i.test(imageUrl);
+  let isHttpsUrl = false;
+  if (imageUrl.length <= 2048) {
+    try {
+      isHttpsUrl = new URL(imageUrl).protocol === 'https:';
+    } catch {
+      isHttpsUrl = false;
+    }
+  }
+
+  if (
+    typeof input.enabled !== 'boolean'
+    || !isValidChatId
+    || !text
+    || text.length > 1024
+    || intervalMinutes === undefined
+    || (imageUrl !== '' && !isDataUrl && !isHttpsUrl)
+  ) {
+    return null;
+  }
+
+  return {
+    enabled: input.enabled,
+    chatId,
+    text,
+    imageUrl,
+    intervalMinutes,
+  };
+}
+
+export async function updateAdminTelegramAnnouncement(req: AdminRequest, res: Response): Promise<void> {
+  if (req.adminRole !== 'admin') {
+    res.status(403).json({ success: false, message: 'Only administrators can manage Telegram announcements.' });
+    return;
+  }
+
+  const draft = parseTelegramAnnouncementDraft(req.body);
+  if (!draft) {
+    res.status(400).json({
+      success: false,
+      message: 'Enter a valid chat ID, text (up to 1,024 characters), optional HTTPS image or PNG/JPEG upload, and a supported interval.',
+    });
+    return;
+  }
+
+  try {
+    const telegramAnnouncement = await saveTelegramAnnouncementSettings(draft);
+    res.json({
+      success: true,
+      telegramAnnouncement,
+      message: draft.enabled
+        ? `Settings saved. The first announcement is scheduled in ${draft.intervalMinutes} minutes.`
+        : 'Telegram announcement settings saved and automatic posting is paused.',
+    });
+  } catch (error) {
+    console.error('[Admin Telegram Announcement Update Error]', error);
+    res.status(500).json({ success: false, message: 'Could not save Telegram announcement settings.' });
+  }
+}
+
+export async function sendAdminTelegramAnnouncementNow(req: AdminRequest, res: Response): Promise<void> {
+  if (req.adminRole !== 'admin') {
+    res.status(403).json({ success: false, message: 'Only administrators can send Telegram announcements.' });
+    return;
+  }
+  try {
+    const telegramAnnouncement = await getTelegramAnnouncementSettings();
+    await sendTelegramAnnouncement(telegramAnnouncement);
+    res.json({ success: true, message: 'Announcement sent to Telegram.' });
+  } catch (error) {
+    console.error('[Admin Telegram Announcement Send Error]', error);
+    res.status(502).json({
+      success: false,
+      message: error instanceof Error ? error.message : 'Could not send the Telegram announcement.',
+    });
   }
 }
 

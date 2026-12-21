@@ -161,6 +161,20 @@ Create a bot with Telegram's `@BotFather`, add it to the target group, and allow
 
 All three variables must be set for notifications to be sent; if the topic ID is missing or invalid, notifications are not sent to the general chat.
 
+### Recurring announcements with text and images
+
+1. In Telegram, open **@BotFather**, run `/newbot`, follow the prompts, and copy the bot token. Keep it private.
+2. Add the bot to your target group or channel. For a channel, make it an administrator; for a group, allow it to send messages and photos.
+3. Configure `TELEGRAM_ANNOUNCEMENT_BOT_TOKEN` in the backend environment, or reuse the existing `TELEGRAM_BOT_TOKEN`. Never use a `VITE_` variable. Optionally set `TELEGRAM_ANNOUNCEMENT_CHAT_ID` as the initial chat ID.
+4. Find the target chat ID:
+   * In a group, send `/start@YourBotUsername` in the group. Forum groups receive announcements in General; this setting does not select a specific topic.
+   * In a channel, publish a post after adding the bot as an administrator.
+   * In a backend PowerShell terminal where the bot token is available as an environment variable, run `Invoke-RestMethod "https://api.telegram.org/bot$env:TELEGRAM_ANNOUNCEMENT_BOT_TOKEN/getUpdates"` (use `$env:TELEGRAM_BOT_TOKEN` in place of the announcement token if reusing it), then read `message.chat.id` or `channel_post.chat.id` from the matching update. A supergroup ID commonly starts with `-100`. Do not share the token-bearing URL or terminal output.
+5. Sign in to `/admin`, open **Telegram auto-announcement**, enter the chat ID, write the caption, optionally upload a PNG/JPEG image or enter an HTTPS image URL, choose an interval, and enable automatic posting. Select **Save Telegram settings** to start the schedule. The first automatic post is sent after the selected interval.
+6. Use **Save & send now** to immediately publish the current text and image. If Telegram rejects the post, check that the bot is still in the destination and has permission to post.
+
+The backend checks for due posts every minute. Keep the API process running on a persistent host. On Vercel, configure a private random `CRON_SECRET` of at least 32 characters and use a plan that supports the included once-per-minute Cron schedule; otherwise run the API persistently or use an external scheduler. Scheduled settings and delivery status are stored in Firestore.
+
 ### Marketplace purchase notifications
 
 A separate Telegram bot can post runner purchase receipts with the matching runner image to the Marketplace forum topic. Configure `TELEGRAM_MARKETPLACE_BOT_TOKEN`, `TELEGRAM_MARKETPLACE_CHAT_ID`, and `TELEGRAM_MARKETPLACE_TOPIC_ID` in the backend environment. Create the separate bot with `@BotFather`, add it to the group, and allow it to send photos and messages. To get the Marketplace topic ID, send a message such as `/start@YourMarketplaceBot` in that topic and read `message.message_thread_id` from the update; use the group's `chat.id` for `TELEGRAM_MARKETPLACE_CHAT_ID`. Notifications are best-effort and do not undo a completed purchase if Telegram is unavailable.

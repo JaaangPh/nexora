@@ -6,6 +6,8 @@ import {
   createAdminAccount,
   getAdminAccounts,
   getAdminAnnouncement,
+  getAdminTelegramAnnouncement,
+  sendAdminTelegramAnnouncementNow,
   getAdminActiveWorkouts,
   getAdminVrs,
   getAdminRunnerCooldowns,
@@ -18,6 +20,7 @@ import {
   startAdminLogin,
   updateAdminRunnerPrice,
   updateAdminAnnouncement,
+  updateAdminTelegramAnnouncement,
   updateAdminRunnerRule,
   grantAdminRunner,
   verifyAdminTotp,
@@ -50,6 +53,9 @@ router.delete('/runner-cooldowns', adminSessionMiddleware, clearAdminRunnerCoold
 router.get('/announcement', adminSessionMiddleware, getAdminAnnouncement);
 router.put('/announcement', adminSessionMiddleware, updateAdminAnnouncement);
 router.post('/announcement', adminSessionMiddleware, updateAdminAnnouncement);
+router.get('/telegram-announcement', adminSessionMiddleware, getAdminTelegramAnnouncement);
+router.put('/telegram-announcement', adminSessionMiddleware, updateAdminTelegramAnnouncement);
+router.post('/telegram-announcement/send-now', adminSessionMiddleware, sendAdminTelegramAnnouncementNow);
 router.get('/users/:userId', adminSessionMiddleware, getAdminUserProfile);
 router.post('/users/:userId/force-stop-workout', adminSessionMiddleware, forceStopAdminUserWorkout);
 router.put('/withdrawals/:orderId/review', adminSessionMiddleware, reviewWithdrawal);
