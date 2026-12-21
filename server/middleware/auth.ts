@@ -9,6 +9,8 @@ export interface AuthRequest extends Request {
     phoneNumber: string;
     role: string;
     sessionId: string;
+    balance?: number;
+    runnerCooldowns?: Record<string, number>;
   };
 }
 
@@ -66,6 +68,8 @@ export async function authMiddleware(req: AuthRequest, res: Response, next: Next
       phoneNumber: user.phoneNumber,
       role: user.role,
       sessionId: decoded.sessionId,
+      balance: user.balance ?? 0,
+      runnerCooldowns: user.runnerCooldowns || {},
     };
 
     next();

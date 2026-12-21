@@ -18,6 +18,7 @@ import {
   isTurboPayPayoutBankCode,
   TurboPayPayoutBankCode,
 } from '../../shared/turbopayBanks.js';
+import { applyWorkoutRunnerCooldowns } from '../services/workoutRules.js';
 
 dotenv.config();
 
@@ -653,6 +654,7 @@ export interface UpdateWorkoutSnapshotResult {
   forceStoppedByAdmin?: boolean;
   creditedReward?: number;
   balance?: number;
+  runnerCooldowns?: Record<string, number>;
   ownedRunners?: (OwnedRunner | string)[];
 }
 
@@ -683,6 +685,7 @@ export async function updateUserWorkoutSnapshot(
         forceStoppedByAdmin: true,
         creditedReward: Number(currentSnapshot.tokensEarned || 0),
         balance: fromCents(toCents(user.balance)),
+        runnerCooldowns: user.runnerCooldowns || {},
       };
     }
 
@@ -699,6 +702,7 @@ export async function updateUserWorkoutSnapshot(
           forceStoppedByAdmin: Boolean(completedData?.forceStoppedByAdmin),
           creditedReward: fromCents(Number(completedData?.rewardCents || 0)),
           balance: fromCents(toCents(user.balance)),
+          runnerCooldowns: user.runnerCooldowns || {},
         };
       }
     }
@@ -712,6 +716,8 @@ export async function updateUserWorkoutSnapshot(
     const sameWorkout = Number(currentSnapshot?.workoutStartTime) === Number(snapshot.workoutStartTime);
     let ownedRunners = Array.isArray(user.ownedRunners) ? user.ownedRunners : [];
     const shouldChargeRunnerUse = !sameWorkout && (snapshot.isTracking === true || snapshot.pendingFinish === true);
+    const shouldResolveCooldownRunners = snapshot.pendingFinish === true;
+    let cooldownRunnerInstanceIds: string[] = [];
     if (shouldChargeRunnerUse) {
       const runnerRules = await readRunnerRules(transaction);
       const runnerIds = Array.isArray(snapshot.runnerIds)
@@ -728,6 +734,7 @@ export async function updateUserWorkoutSnapshot(
         instances.find((runner) => runner.id === runnerId || runner.runnerId === runnerId)
       );
       if (selected.some((runner) => !runner)) throw new Error('RUNNER_NOT_OWNED');
+      cooldownRunnerInstanceIds = selected.flatMap((runner) => runner ? [runner.id] : []);
       if (selected.some((runner) =>
         runner && Number(user.runnerCooldowns?.[runner.id] || 0) > Date.now()
       )) {
@@ -753,7 +760,30 @@ export async function updateUserWorkoutSnapshot(
       ownedRunners = instances.map((runner) => healthById.has(runner.id)
         ? { ...runner, health: healthById.get(runner.id) }
         : runner);
+    } else if (shouldResolveCooldownRunners) {
+      const runnerIds = Array.isArray(snapshot.runnerIds)
+        ? [...new Set(snapshot.runnerIds.filter((runnerId): runnerId is string => typeof runnerId === 'string'))]
+        : [];
+      const instances = ownedRunners.flatMap((runner): OwnedRunner[] => {
+        if (typeof runner === 'string') return [{ id: runner, runnerId: runner, serial: '', purchasedAt: 0 }];
+        return runner && typeof runner.id === 'string' && typeof runner.runnerId === 'string'
+          ? [runner]
+          : [];
+      });
+      const selected = runnerIds.map((runnerId) =>
+        instances.find((runner) => runner.id === runnerId || runner.runnerId === runnerId)
+      );
+      if (runnerIds.length === 0) throw new Error('NO_RUNNERS_SELECTED');
+      if (selected.some((runner) => !runner)) throw new Error('RUNNER_NOT_OWNED');
+      cooldownRunnerInstanceIds = selected.flatMap((runner) => runner ? [runner.id] : []);
     }
+    const currentCooldowns = user.runnerCooldowns || {};
+    const missingCooldownRunnerIds = cooldownRunnerInstanceIds.filter(
+      (runnerId) => typeof currentCooldowns[runnerId] !== 'number',
+    );
+    const runnerCooldowns = missingCooldownRunnerIds.length > 0
+      ? applyWorkoutRunnerCooldowns(currentCooldowns, missingCooldownRunnerIds, Date.now())
+      : currentCooldowns;
     const serverStartedAt = sameWorkout
       ? Number(currentSnapshot?.serverStartedAt || Date.now())
       : Date.now();
@@ -767,9 +797,11 @@ export async function updateUserWorkoutSnapshot(
         routePoints: encodeWorkoutRoutePointsForFirestore(savedSnapshot['routePoints']),
       },
       ...(shouldChargeRunnerUse ? { ownedRunners } : {}),
+      ...(missingCooldownRunnerIds.length > 0 ? { runnerCooldowns } : {}),
     });
     return {
       workoutSnapshot: savedSnapshot,
+      runnerCooldowns,
       ...(shouldChargeRunnerUse ? { ownedRunners } : {}),
     };
   });

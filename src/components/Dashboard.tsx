@@ -509,19 +509,14 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUpdateUs
               onNavigateTab={handleTabSelect}
               onUpdateUser={onUpdateUser}
               equippedSneakerName={equippedSneaker}
-              onWorkoutFinish={(_earned, runnerIds, settledBalance) => {
+              onWorkoutFinish={(_earned, runnerIds, settledBalance, savedCooldowns) => {
                 const cooldownUntil = Date.now() + 12 * 60 * 60 * 1000;
-                const updatedCooldowns = {
+                const updatedCooldowns = savedCooldowns || {
                   ...(user.runnerCooldowns || {}),
                   ...Object.fromEntries(runnerIds.map((runnerId) => [runnerId, cooldownUntil])),
                 };
                 const updatedUser = { ...user, balance: settledBalance, runnerCooldowns: updatedCooldowns };
                 onUpdateUser?.(updatedUser);
-                api.updateRunners({ runnerCooldowns: updatedCooldowns })
-                  .then((result) => {
-                    if (result.user) onUpdateUser?.({ ...updatedUser, ...result.user });
-                  })
-                  .catch((err) => console.warn('[Workout Cooldown Sync]', err));
               }}
             />
           </div>

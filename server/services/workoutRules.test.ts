@@ -1,11 +1,23 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  applyWorkoutRunnerCooldowns,
   calculateWorkoutRewardCents,
   calculateWorkoutRewardKmByRunner,
   haversineDistanceMeters,
   isPlausibleGpsDistanceEstimate,
 } from './workoutRules.js';
+
+test('workout cooldown expiry is persisted from the server time without changing other runners', () => {
+  assert.deepEqual(
+    applyWorkoutRunnerCooldowns({ runnerA: 1, runnerB: 2 }, ['runnerA', 'runnerC', 'runnerC'], 10_000),
+    {
+      runnerA: 43_210_000,
+      runnerB: 2,
+      runnerC: 43_210_000,
+    },
+  );
+});
 
 test('server derives route distance from validated coordinates', () => {
   const meters = haversineDistanceMeters([[0, 0], [0, 1]]);

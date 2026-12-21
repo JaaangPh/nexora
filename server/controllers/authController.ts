@@ -641,6 +641,7 @@ export async function getWorkoutSnapshot(req: AuthRequest, res: Response): Promi
       forceStoppedByAdmin: Boolean(recentStopped?.forceStoppedByAdmin),
       creditedReward: recentStopped ? fromCents(Number(recentStopped.rewardCents || 0)) : undefined,
       balance: fromCents(toCents(req.user.balance)),
+      runnerCooldowns: req.user.runnerCooldowns || {},
     });
   } catch (error: any) {
     console.error('[Get Workout Snapshot Error]', error);
@@ -671,6 +672,7 @@ export async function saveWorkoutSnapshot(req: AuthRequest, res: Response): Prom
       forceStoppedByAdmin: Boolean(saved.forceStoppedByAdmin),
       creditedReward: saved.creditedReward,
       balance: saved.balance,
+      runnerCooldowns: saved.runnerCooldowns,
       workoutSnapshot: saved.workoutSnapshot ? { ...saved.workoutSnapshot, accountId: req.user.id } : null,
       ...(saved.ownedRunners ? { ownedRunners: saved.ownedRunners } : {}),
     });

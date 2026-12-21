@@ -49,7 +49,12 @@ interface TrackTabProps {
   onNavigateTab?: (tab: 'home' | 'market' | 'track' | 'team' | 'me' | 'myrunners') => void;
   equippedSneakerName?: string;
   onEquipSneaker?: (runner: RunnerItem) => void;
-  onWorkoutFinish?: (earned: number, runnerIds: string[], balance: number) => void;
+  onWorkoutFinish?: (
+    earned: number,
+    runnerIds: string[],
+    balance: number,
+    runnerCooldowns?: Record<string, number>,
+  ) => void;
   onUpdateUser?: (user: User) => void;
 }
 
@@ -290,6 +295,7 @@ export const TrackTab: React.FC<TrackTabProps> = ({
     creditedReward?: number;
     balance?: number;
     forceStoppedByAdmin?: boolean;
+    runnerCooldowns?: Record<string, number>;
   }) => {
     isTrackingRef.current = false;
     isPausedRef.current = false;
@@ -337,10 +343,7 @@ export const TrackTab: React.FC<TrackTabProps> = ({
       ? response.balance
       : ((user?.balance || 0) + earned);
 
-    onWorkoutFinish?.(earned, runnerIds, settledBalance);
-    if (user && typeof response.balance === 'number') {
-      onUpdateUser?.({ ...user, balance: response.balance });
-    }
+    onWorkoutFinish?.(earned, runnerIds, settledBalance, response.runnerCooldowns);
   };
 
   // --------------------------------------------------------------------------
@@ -355,8 +358,12 @@ export const TrackTab: React.FC<TrackTabProps> = ({
         for (let attempt = 0; attempt < 3; attempt += 1) {
           try {
             const response = await api.saveWorkoutSnapshot(snapshot);
-            if (response.ownedRunners && user) {
-              onUpdateUser?.({ ...user, ownedRunners: response.ownedRunners });
+            if (user && (response.ownedRunners || response.runnerCooldowns)) {
+              onUpdateUser?.({
+                ...user,
+                ...(response.ownedRunners ? { ownedRunners: response.ownedRunners } : {}),
+                ...(response.runnerCooldowns ? { runnerCooldowns: response.runnerCooldowns } : {}),
+              });
             }
             if (response.workoutStopped) {
               handleRemoteWorkoutForceStopped(response);
@@ -1172,7 +1179,7 @@ export const TrackTab: React.FC<TrackTabProps> = ({
         : sessionRunnerIds;
       setLastWorkoutSummary((summary) => ({ ...summary, earned: result.creditedReward }));
       setIsWorkoutVerified(result.verified);
-      onWorkoutFinish?.(result.creditedReward, runnerIds, result.balance);
+      onWorkoutFinish?.(result.creditedReward, runnerIds, result.balance, result.runnerCooldowns);
       setIsWorkoutSettled(true);
     } catch (error) {
       console.error('[Workout Reward] Failed to credit the completed workout.', error);

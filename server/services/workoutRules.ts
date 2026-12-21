@@ -12,6 +12,18 @@ export const WORKOUT_RUNNER_EARNING_RATES: Record<string, number> = {
   'snk-4': 40,
 };
 
+export function applyWorkoutRunnerCooldowns(
+  currentCooldowns: Record<string, number>,
+  runnerInstanceIds: string[],
+  startedAt: number,
+): Record<string, number> {
+  const cooldownUntil = startedAt + 12 * 60 * 60 * 1000;
+  return {
+    ...currentCooldowns,
+    ...Object.fromEntries([...new Set(runnerInstanceIds)].map((runnerId) => [runnerId, cooldownUntil])),
+  };
+}
+
 export function calculateWorkoutRewardKmByRunner(
   distanceMeters: number,
   runnerIds: string[],

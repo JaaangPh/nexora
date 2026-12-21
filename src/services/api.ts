@@ -334,6 +334,7 @@ export const api = {
     forceStoppedByAdmin?: boolean;
     creditedReward?: number;
     balance?: number;
+    runnerCooldowns?: Record<string, number>;
   }> {
     return request<{
       success: boolean;
@@ -342,6 +343,7 @@ export const api = {
       forceStoppedByAdmin?: boolean;
       creditedReward?: number;
       balance?: number;
+      runnerCooldowns?: Record<string, number>;
     }>('/api/auth/workout', {
       method: 'GET',
     });
@@ -354,6 +356,7 @@ export const api = {
     forceStoppedByAdmin?: boolean;
     creditedReward?: number;
     balance?: number;
+    runnerCooldowns?: Record<string, number>;
     ownedRunners?: (OwnedRunner | string)[];
   }> {
     return request<{
@@ -363,6 +366,7 @@ export const api = {
       forceStoppedByAdmin?: boolean;
       creditedReward?: number;
       balance?: number;
+      runnerCooldowns?: Record<string, number>;
       ownedRunners?: (OwnedRunner | string)[];
     }>('/api/auth/workout', {
       method: 'PUT',
@@ -376,6 +380,7 @@ export const api = {
     creditedMeters: number;
     creditedReward: number;
     balance: number;
+    runnerCooldowns: Record<string, number>;
   }> {
     return request<{
       success: boolean;
@@ -383,6 +388,7 @@ export const api = {
       creditedMeters: number;
       creditedReward: number;
       balance: number;
+      runnerCooldowns: Record<string, number>;
     }>('/api/auth/workout', {
       method: 'DELETE',
       body: JSON.stringify({ workoutStartTime }),

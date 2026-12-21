@@ -1,6 +1,7 @@
 import { FieldValue } from 'firebase-admin/firestore';
 import { getDb, FirestoreUser } from '../database/firebase.js';
 import {
+  applyWorkoutRunnerCooldowns,
   calculateWorkoutRewardCents,
   calculateWorkoutRewardKmByRunner,
   fromCents,
@@ -79,6 +80,7 @@ function validateCompletedWorkout(
     selectedRunnerIds: selectedRunners
       .map((runner) => runner.runnerId)
       .filter((runnerId): runnerId is string => typeof runnerId === 'string'),
+    selectedRunnerInstanceIds: [...selectedRunnersById.keys()],
   };
 }
 
@@ -94,6 +96,7 @@ export async function completeWorkoutAndClearSnapshot(
   let creditedRewardCents = 0;
   let resultingBalance = 0;
   let workoutVerified = false;
+  let resultingRunnerCooldowns: Record<string, number> = {};
 
   await getDb().runTransaction(async (transaction) => {
     const userSnapshot = await transaction.get(userRef);
@@ -112,6 +115,7 @@ export async function completeWorkoutAndClearSnapshot(
           resultingBalance = fromCents(toCents(user.balance));
           workoutVerified = completedWorkout.rewardVerified === true;
           creditedMeters = Number(completedWorkout.verifiedMeters || 0);
+          resultingRunnerCooldowns = user.runnerCooldowns || {};
           return;
         }
       }
@@ -138,6 +142,7 @@ export async function completeWorkoutAndClearSnapshot(
     ]);
     const verification = validateCompletedWorkout(snapshot, user, now, runnerRules);
     workoutVerified = verification.rewardEligible;
+    resultingRunnerCooldowns = user.runnerCooldowns || {};
 
     const dailyLimitData = dailyRewardLimitSnapshot.data();
     const dailyKmByRunner = dailyLimitData?.kmByRunner && typeof dailyLimitData.kmByRunner === 'object'
@@ -208,6 +213,7 @@ export async function completeWorkoutAndClearSnapshot(
 
     transaction.update(userRef, {
       workoutSnapshot: FieldValue.delete(),
+      runnerCooldowns: resultingRunnerCooldowns,
       ...(shouldCreditReward ? { balance: resultingBalance } : {}),
     });
   });
@@ -218,6 +224,7 @@ export async function completeWorkoutAndClearSnapshot(
       creditedMeters,
       creditedReward: fromCents(creditedRewardCents),
       balance: resultingBalance,
+      runnerCooldowns: resultingRunnerCooldowns,
     };
   }
 
@@ -231,6 +238,7 @@ export async function completeWorkoutAndClearSnapshot(
     let resultingBalance = 0;
     let username = 'Member';
     let distanceKm = 0;
+    let resultingRunnerCooldowns: Record<string, number> = {};
 
     await getDb().runTransaction(async (transaction) => {
       const userSnapshot = await transaction.get(userRef);
@@ -266,6 +274,27 @@ export async function completeWorkoutAndClearSnapshot(
       const selectedIds = Array.isArray(snapshot.runnerIds)
         ? [...new Set(snapshot.runnerIds.filter((id): id is string => typeof id === 'string'))]
         : [];
+      const runnerInstanceIds: string[] = [];
+      const ownedRunners = Array.isArray(user.ownedRunners) ? user.ownedRunners : [];
+      for (const selectedId of selectedIds) {
+        const runner = ownedRunners.find((ownedRunner) =>
+          typeof ownedRunner === 'string'
+            ? ownedRunner === selectedId
+            : Boolean(ownedRunner && (ownedRunner.id === selectedId || ownedRunner.runnerId === selectedId)),
+        );
+        if (!runner) continue;
+        const runnerInstanceId = typeof runner === 'string'
+          ? runner
+          : typeof runner.id === 'string' ? runner.id : runner.runnerId;
+        if (typeof runnerInstanceId === 'string') {
+          runnerInstanceIds.push(runnerInstanceId);
+        }
+      }
+      resultingRunnerCooldowns = applyWorkoutRunnerCooldowns(
+        user.runnerCooldowns || {},
+        runnerInstanceIds,
+        now,
+      );
 
       const dailyLimitData = dailyRewardLimitSnapshot.data();
       const dailyKmByRunner = dailyLimitData?.kmByRunner && typeof dailyLimitData.kmByRunner === 'object'
@@ -339,6 +368,7 @@ export async function completeWorkoutAndClearSnapshot(
 
       transaction.update(userRef, {
         workoutSnapshot: FieldValue.delete(),
+        runnerCooldowns: resultingRunnerCooldowns,
         ...(shouldCreditReward ? { balance: resultingBalance } : {}),
       });
     });
@@ -350,5 +380,6 @@ export async function completeWorkoutAndClearSnapshot(
       creditedMeters,
       creditedReward: fromCents(creditedRewardCents),
       balance: resultingBalance,
+      runnerCooldowns: resultingRunnerCooldowns,
     };
   }
