@@ -92,14 +92,12 @@ export async function saveTelegramAnnouncementSettings(
 }
 
 function getBotToken(): string {
-  return process.env.TELEGRAM_ANNOUNCEMENT_BOT_TOKEN?.trim()
-    || process.env.TELEGRAM_BOT_TOKEN?.trim()
-    || '';
+  return process.env.TELEGRAM_ANNOUNCEMENT_BOT_TOKEN?.trim() || '';
 }
 
 function validateSendSettings(settings: TelegramAnnouncementSettings): void {
   if (!getBotToken()) {
-    throw new Error('Set TELEGRAM_ANNOUNCEMENT_BOT_TOKEN or TELEGRAM_BOT_TOKEN in the backend environment.');
+    throw new Error('Set TELEGRAM_ANNOUNCEMENT_BOT_TOKEN in the backend environment.');
   }
   if (!settings.chatId.trim()) {
     throw new Error('Enter the Telegram group or channel chat ID in the admin settings.');

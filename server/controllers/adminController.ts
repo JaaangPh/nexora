@@ -584,10 +584,7 @@ export async function getAdminTelegramAnnouncement(req: AdminRequest, res: Respo
   }
   try {
     const telegramAnnouncement = await getTelegramAnnouncementSettings();
-    const botConfigured = Boolean(
-      process.env.TELEGRAM_ANNOUNCEMENT_BOT_TOKEN?.trim()
-      || process.env.TELEGRAM_BOT_TOKEN?.trim(),
-    );
+    const botConfigured = Boolean(process.env.TELEGRAM_ANNOUNCEMENT_BOT_TOKEN?.trim());
     res.json({ success: true, telegramAnnouncement, botConfigured });
   } catch (error) {
     console.error('[Admin Telegram Announcement Error]', error);
