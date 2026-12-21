@@ -175,6 +175,8 @@ All three variables must be set for notifications to be sent; if the topic ID is
 
 The backend checks for due posts every minute. Keep the API process running on a persistent host. On Vercel, configure a private random `CRON_SECRET` of at least 32 characters and use a plan that supports the included once-per-minute Cron schedule; otherwise run the API persistently or use an external scheduler. Scheduled settings and delivery status are stored in Firestore.
 
+For the separate `admin.stepm.fun` Vercel project, set `VITE_API_BASE_URL` to `https://www.stepm.fun` (the Nexora API origin, without `/api`). Set the Telegram bot token and `CRON_SECRET` on the Nexora backend project, then deploy its latest `main` commit so the Telegram API routes are available.
+
 ### Marketplace purchase notifications
 
 A separate Telegram bot can post runner purchase receipts with the matching runner image to the Marketplace forum topic. Configure `TELEGRAM_MARKETPLACE_BOT_TOKEN`, `TELEGRAM_MARKETPLACE_CHAT_ID`, and `TELEGRAM_MARKETPLACE_TOPIC_ID` in the backend environment. Create the separate bot with `@BotFather`, add it to the group, and allow it to send photos and messages. To get the Marketplace topic ID, send a message such as `/start@YourMarketplaceBot` in that topic and read `message.message_thread_id` from the update; use the group's `chat.id` for `TELEGRAM_MARKETPLACE_CHAT_ID`. Notifications are best-effort and do not undo a completed purchase if Telegram is unavailable.
