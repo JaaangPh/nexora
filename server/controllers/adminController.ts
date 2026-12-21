@@ -1079,6 +1079,135 @@ export async function getAdminVrs(req: AdminRequest, res: Response): Promise<voi
   }
 }
 
+export async function getAdminRunnerCooldowns(req: AdminRequest, res: Response): Promise<void> {
+  if (req.adminRole !== 'admin') {
+    res.status(403).json({ success: false, message: 'Only administrators can view Runner cooldowns.' });
+    return;
+  }
+
+  try {
+    const userSnapshot = await firestore.collection('users').get();
+    const runnerNames: Record<string, string> = {
+      'snk-1': 'Cyber Aero Walker',
+      'snk-2': 'Bio Surge Trainer',
+      'snk-3': 'Cobalt Aero Jogger',
+      'snk-4': 'Vortex Blaze Sprint',
+      '1': 'Cyber Aero Walker',
+      '2': 'Bio Surge Trainer',
+      '3': 'Cobalt Aero Jogger',
+      '4': 'Vortex Blaze Sprint',
+    };
+    const now = Date.now();
+    const runnerCooldowns = userSnapshot.docs.flatMap((document) => {
+      const user = document.data();
+      const cooldowns = user.runnerCooldowns;
+      if (!cooldowns || typeof cooldowns !== 'object' || Array.isArray(cooldowns)) return [];
+      const ownedRunners = Array.isArray(user.ownedRunners) ? user.ownedRunners : [];
+
+      return Object.entries(cooldowns).flatMap(([cooldownKey, expiresAt]) => {
+        if (typeof expiresAt !== 'number' || !Number.isFinite(expiresAt) || expiresAt <= now) return [];
+        const runner = ownedRunners.find((ownedRunner) => {
+          if (typeof ownedRunner === 'string') return ownedRunner === cooldownKey;
+          return Boolean(
+            ownedRunner &&
+            typeof ownedRunner === 'object' &&
+            (ownedRunner.id === cooldownKey || ownedRunner.runnerId === cooldownKey),
+          );
+        });
+        if (!runner) return [];
+
+        const instance = typeof runner === 'string' ? null : runner as Record<string, unknown>;
+        const runnerId = instance && typeof instance.runnerId === 'string'
+          ? instance.runnerId
+          : typeof runner === 'string' ? runner : '';
+        const serial = instance && typeof instance.serial === 'string'
+          ? instance.serial
+          : typeof runner === 'string'
+            ? runner.replace(/\D/g, '').slice(-4).padStart(4, '0')
+            : '';
+
+        return [{
+          id: `${document.id}:${cooldownKey}`,
+          userId: document.id,
+          username: typeof user.username === 'string' ? user.username : 'Member',
+          steporaId: displayedNexoraId(
+            typeof user.referralCode === 'string' ? user.referralCode : undefined,
+            document.id,
+          ),
+          runnerId,
+          runnerName: runnerNames[runnerId] || `Runner (${runnerId || 'unknown'})`,
+          serial,
+          cooldownKey,
+          expiresAt,
+        }];
+      });
+    }).sort((first, second) => first.expiresAt - second.expiresAt);
+
+    res.json({ success: true, runnerCooldowns });
+  } catch (error) {
+    console.error('[Admin Runner Cooldown Listing Error]', error);
+    res.status(500).json({ success: false, message: 'Could not load Runner cooldowns.' });
+  }
+}
+
+export async function clearAdminRunnerCooldown(req: AdminRequest, res: Response): Promise<void> {
+  if (req.adminRole !== 'admin') {
+    res.status(403).json({ success: false, message: 'Only administrators can remove Runner cooldowns.' });
+    return;
+  }
+
+  const userId = typeof req.body?.userId === 'string' ? req.body.userId.trim() : '';
+  const cooldownKey = typeof req.body?.cooldownKey === 'string' ? req.body.cooldownKey.trim() : '';
+  if (!userId || userId.length > 128 || !cooldownKey || cooldownKey.length > 128) {
+    res.status(400).json({ success: false, message: 'A valid user and Runner are required.' });
+    return;
+  }
+
+  try {
+    const userRef = firestore.collection('users').doc(userId);
+    await firestore.runTransaction(async (transaction) => {
+      const snapshot = await transaction.get(userRef);
+      if (!snapshot.exists) throw new Error('RUNNER_COOLDOWN_USER_NOT_FOUND');
+      const user = snapshot.data()!;
+      const cooldowns = user.runnerCooldowns;
+      if (!cooldowns || typeof cooldowns !== 'object' || Array.isArray(cooldowns)) {
+        throw new Error('RUNNER_COOLDOWN_NOT_FOUND');
+      }
+      const expiresAt = cooldowns[cooldownKey];
+      if (typeof expiresAt !== 'number' || expiresAt <= Date.now()) {
+        throw new Error('RUNNER_COOLDOWN_NOT_FOUND');
+      }
+      const ownedRunners = Array.isArray(user.ownedRunners) ? user.ownedRunners : [];
+      const runnerIsOwned = ownedRunners.some((runner) => {
+        if (typeof runner === 'string') return runner === cooldownKey;
+        return Boolean(
+          runner &&
+          typeof runner === 'object' &&
+          (runner.id === cooldownKey || runner.runnerId === cooldownKey),
+        );
+      });
+      if (!runnerIsOwned) throw new Error('RUNNER_COOLDOWN_NOT_FOUND');
+
+      const updatedCooldowns = { ...cooldowns };
+      delete updatedCooldowns[cooldownKey];
+      transaction.update(userRef, { runnerCooldowns: updatedCooldowns });
+    });
+
+    res.json({ success: true, message: 'Runner cooldown removed.' });
+  } catch (error) {
+    if (error instanceof Error && error.message === 'RUNNER_COOLDOWN_USER_NOT_FOUND') {
+      res.status(404).json({ success: false, message: 'User account not found.' });
+      return;
+    }
+    if (error instanceof Error && error.message === 'RUNNER_COOLDOWN_NOT_FOUND') {
+      res.status(404).json({ success: false, message: 'This Runner is no longer on cooldown.' });
+      return;
+    }
+    console.error('[Admin Runner Cooldown Removal Error]', error);
+    res.status(500).json({ success: false, message: 'Could not remove this Runner cooldown.' });
+  }
+}
+
 export async function forceStopAdminUserWorkout(req: AdminRequest, res: Response): Promise<void> {
   if (req.adminRole !== 'admin') {
     res.status(403).json({ success: false, message: 'Only administrators can force stop workouts.' });
