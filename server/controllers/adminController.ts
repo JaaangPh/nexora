@@ -773,11 +773,55 @@ export async function getAdminUserProfile(req: AdminRequest, res: Response): Pro
     }
 
     const userId = userSnapshot.id;
-    const [depositSnapshot, withdrawalSnapshot, workoutSnapshot] = await Promise.all([
+    const [depositSnapshot, withdrawalSnapshot, workoutSnapshot, directReferralSnapshot, referralRewardSnapshot] = await Promise.all([
       firestore.collection('payment_deposits').where('userId', '==', userId).get(),
       firestore.collection('payment_withdrawals').where('userId', '==', userId).get(),
       firestore.collection('completed_workouts').where('userId', '==', userId).get(),
+      firestore.collection('users').where('referredByUserId', '==', userId).get(),
+      firestore.collection('wallet_transactions').where('userId', '==', userId).get(),
     ]);
+    const inviterId = typeof user.referredByUserId === 'string' ? user.referredByUserId : '';
+    const inviterSnapshot = inviterId
+      ? await firestore.collection('users').doc(inviterId).get()
+      : null;
+    const inviter = inviterSnapshot?.exists ? inviterSnapshot.data() : undefined;
+    const referralRewardTransactions = referralRewardSnapshot.docs
+      .filter((document) => document.data().type === 'referral_reward')
+      .map((document) => ({ document, record: document.data() }));
+    const referredUserIds = [...new Set(referralRewardTransactions
+      .map(({ record }) => record.referredUserId)
+      .filter((referredUserId): referredUserId is string =>
+        typeof referredUserId === 'string' && referredUserId.length > 0
+      ))];
+    const referredUserSnapshots = referredUserIds.length > 0
+      ? await firestore.getAll(...referredUserIds.map((referredUserId) =>
+        firestore.collection('users').doc(referredUserId)
+      ))
+      : [];
+    const referredUsersById = new Map(referredUserSnapshots
+      .filter((document) => document.exists)
+      .map((document) => [document.id, document.data()]));
+    const referralRewards = referralRewardTransactions.map(({ document, record }) => {
+      const referredUserId = typeof record.referredUserId === 'string' ? record.referredUserId : '';
+      const referredUser = referredUsersById.get(referredUserId);
+      const amount = Number(record.amount);
+      const amountCents = Number(record.amountCents);
+      return {
+        id: String(record.id || document.id),
+        referredUserId,
+        referredUsername: typeof referredUser?.username === 'string' ? referredUser.username : 'Unknown member',
+        referredSteporaId: referredUser
+          ? displayedNexoraId(
+            typeof referredUser.referralCode === 'string' ? referredUser.referralCode : undefined,
+            referredUserId,
+          )
+          : '',
+        runnerId: typeof record.runnerId === 'string' ? record.runnerId : '',
+        generation: Number.isSafeInteger(record.generation) ? Number(record.generation) : 0,
+        amount: Number.isFinite(amount) ? amount : Number.isFinite(amountCents) ? amountCents / 100 : 0,
+        createdAt: toIsoDate(record.createdAt),
+      };
+    }).sort((first, second) => Date.parse(second.createdAt) - Date.parse(first.createdAt));
     const transactions = [
       ...depositSnapshot.docs.map((document) => ({ document, type: 'deposit' as const })),
       ...withdrawalSnapshot.docs.map((document) => ({ document, type: 'withdrawal' as const })),
@@ -896,6 +940,28 @@ export async function getAdminUserProfile(req: AdminRequest, res: Response): Pro
           typeof user.referralCode === 'string' ? user.referralCode : undefined,
           userId,
         ),
+        referralCode: typeof user.referralCode === 'string' ? user.referralCode : '',
+        invitedBy: inviter ? {
+          username: typeof inviter.username === 'string' ? inviter.username : 'Member',
+          userId: inviterId,
+          steporaId: displayedNexoraId(
+            typeof inviter.referralCode === 'string' ? inviter.referralCode : undefined,
+            inviterId,
+          ),
+        } : null,
+        directReferrals: directReferralSnapshot.docs.map((document) => {
+          const referral = document.data();
+          return {
+            userId: document.id,
+            username: typeof referral.username === 'string' ? referral.username : 'Member',
+            steporaId: displayedNexoraId(
+              typeof referral.referralCode === 'string' ? referral.referralCode : undefined,
+              document.id,
+            ),
+            createdAt: toIsoDate(referral.createdAt),
+          };
+        }).sort((first, second) => Date.parse(second.createdAt) - Date.parse(first.createdAt)),
+        referralRewards,
         status: typeof user.status === 'string' ? user.status : 'unknown',
         ownedRunners,
         transactions,
