@@ -85,6 +85,7 @@ export const TrackTab: React.FC<TrackTabProps> = ({
   // Activity Mode
   const [selectedMode, setSelectedMode] = useState<WorkoutMode>('running');
   const [runnerRules, setRunnerRules] = useState<RunnerRules | null>(null);
+  const [cooldownNow, setCooldownNow] = useState(Date.now());
 
   // Owned runners detection
   const runnerInstances = getOwnedRunnerInstances(user?.ownedRunners);
@@ -111,7 +112,7 @@ export const TrackTab: React.FC<TrackTabProps> = ({
   );
   const availableOwnedRunners = ownedRunners.filter((runner) => runner.health > 0);
   const eligibleOwnedRunners = availableOwnedRunners.filter((runner) =>
-    (user?.runnerCooldowns?.[runner.id] || 0) <= Date.now() &&
+    (user?.runnerCooldowns?.[runner.id] || 0) <= cooldownNow &&
     !user?.runnerStake?.runnerIds.includes(runner.id)
   );
 
@@ -216,6 +217,30 @@ export const TrackTab: React.FC<TrackTabProps> = ({
   // Map settings
   const [mapLayer, setMapLayer] = useState<MapLayerType>('google-road');
 
+  useEffect(() => {
+    if (!isActiveTab) return;
+
+    let intervalId: number | undefined;
+    const updateCooldownClock = () => {
+      const now = Date.now();
+      setCooldownNow(now);
+      if (
+        intervalId !== undefined &&
+        !runnerInstances.some((runner) => (user?.runnerCooldowns?.[runner.id] || 0) > now)
+      ) {
+        window.clearInterval(intervalId);
+      }
+    };
+
+    setCooldownNow(Date.now());
+    if (!runnerInstances.some((runner) => (user?.runnerCooldowns?.[runner.id] || 0) > Date.now())) {
+      return;
+    }
+
+    intervalId = window.setInterval(updateCooldownClock, 1_000);
+    return () => window.clearInterval(intervalId);
+  }, [isActiveTab, user?.runnerCooldowns, user?.ownedRunners]);
+
   // CRITICAL REFS to prevent stale closures and preserve state across background/tab changes
   const isTrackingRef = useRef(false);
   const isPausedRef = useRef(false);
@@ -246,7 +271,7 @@ export const TrackTab: React.FC<TrackTabProps> = ({
   // Helper: check if a runner is in 24h cooldown
   const getRunnerCooldown = (runnerId: string) => {
     const cd = user?.runnerCooldowns?.[runnerId] || 0;
-    const now = Date.now();
+    const now = cooldownNow;
     if (cd > now) {
       const diff = cd - now;
       const h = Math.floor(diff / (1000 * 60 * 60));
@@ -545,6 +570,7 @@ export const TrackTab: React.FC<TrackTabProps> = ({
   // When tab visibility changes or user refocuses, recompute elapsed time
   useEffect(() => {
     const handleVisibilityOrFocus = () => {
+      setCooldownNow(Date.now());
       if (isTrackingRef.current && !isPausedRef.current && workoutStartTimeRef.current > 0) {
         const now = Date.now();
         const elapsed = Math.max(0, Math.floor((now - workoutStartTimeRef.current - pausedDurationRef.current) / 1000));
