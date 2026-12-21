@@ -7,12 +7,6 @@
       "includeFiles": "public/images/**"
     }
   },
-  "crons": [
-    {
-      "path": "/api/cron/telegram-announcement",
-      "schedule": "* * * * *"
-    }
-  ],
   "redirects": [
     {
       "source": "/admin",

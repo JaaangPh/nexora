@@ -173,7 +173,13 @@ All three variables must be set for notifications to be sent; if the topic ID is
 5. Sign in to `/admin`, open **Telegram auto-announcement**, enter the chat ID, write the caption, optionally upload a PNG/JPEG image or enter an HTTPS image URL, choose an interval, and enable automatic posting. Select **Save Telegram settings** to start the schedule. The first automatic post is sent after the selected interval.
 6. Use **Save & send now** to immediately publish the current text and image. If Telegram rejects the post, check that the bot is still in the destination and has permission to post.
 
-The backend checks for due posts every minute. Keep the API process running on a persistent host. On Vercel, configure a private random `CRON_SECRET` of at least 32 characters and use a plan that supports the included once-per-minute Cron schedule; otherwise run the API persistently or use an external scheduler. Scheduled settings and delivery status are stored in Firestore.
+Scheduled settings and delivery status are stored in Firestore. To run scheduled posts on Vercel with cron-job.org:
+
+1. Set a private random `CRON_SECRET` of at least 32 characters in the Nexora backend project's Vercel environment, then deploy the backend.
+2. In cron-job.org, create a job for `https://www.stepm.fun/api/cron/telegram-announcement`, choose **GET**, and set it to run every minute.
+3. Add the request header `Authorization` with value `Bearer YOUR_CRON_SECRET`, replacing `YOUR_CRON_SECRET` with the exact value configured in Vercel. Keep it private.
+
+The endpoint rejects requests without the matching secret. The backend checks whether an announcement is due each time cron-job.org calls it.
 
 For the separate `admin.stepm.fun` Vercel project, set `VITE_API_BASE_URL` to `https://www.stepm.fun` (the Nexora API origin, without `/api`). Set the Telegram bot token and `CRON_SECRET` on the Nexora backend project, then deploy its latest `main` commit so the Telegram API routes are available.
 
