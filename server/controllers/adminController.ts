@@ -24,6 +24,8 @@ import {
   sendTelegramAnnouncementNow as sendTelegramAnnouncement,
   TELEGRAM_ANNOUNCEMENT_INTERVALS,
   TELEGRAM_ANNOUNCEMENT_MAX_IMAGE_LENGTH,
+  TELEGRAM_ANNOUNCEMENT_MAX_ITEMS,
+  TELEGRAM_ANNOUNCEMENT_MAX_RECIPIENTS,
   type TelegramAnnouncementDraft,
 } from '../services/telegramAnnouncement.js';
 import {
@@ -583,55 +585,68 @@ export async function getAdminTelegramAnnouncement(req: AdminRequest, res: Respo
     return;
   }
   try {
-    const telegramAnnouncement = await getTelegramAnnouncementSettings();
+    const telegramAnnouncements = await getTelegramAnnouncementSettings();
     const botConfigured = Boolean(process.env.TELEGRAM_ANNOUNCEMENT_BOT_TOKEN?.trim());
-    res.json({ success: true, telegramAnnouncement, botConfigured });
+    res.json({ success: true, telegramAnnouncements, botConfigured });
   } catch (error) {
     console.error('[Admin Telegram Announcement Error]', error);
     res.status(500).json({ success: false, message: 'Could not load Telegram announcement settings.' });
   }
 }
 
-function parseTelegramAnnouncementDraft(body: unknown): TelegramAnnouncementDraft | null {
+function parseTelegramAnnouncementDrafts(body: unknown): TelegramAnnouncementDraft[] | null {
   if (!body || typeof body !== 'object') return null;
   const input = body as Record<string, unknown>;
-  const chatId = typeof input.chatId === 'string' ? input.chatId.trim() : '';
-  const text = typeof input.text === 'string' ? input.text.trim() : '';
-  const imageUrl = typeof input.imageUrl === 'string' ? input.imageUrl.trim() : '';
-  const intervalMinutes = TELEGRAM_ANNOUNCEMENT_INTERVALS.find(
-    (interval) => interval === input.intervalMinutes,
-  );
-
-  const isValidChatId = /^-?\d{1,20}$/.test(chatId) || /^@[A-Za-z0-9_]{5,32}$/.test(chatId);
-  const isDataUrl = imageUrl.length <= TELEGRAM_ANNOUNCEMENT_MAX_IMAGE_LENGTH
-    && /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/i.test(imageUrl);
-  let isHttpsUrl = false;
-  if (imageUrl.length <= 2048) {
-    try {
-      isHttpsUrl = new URL(imageUrl).protocol === 'https:';
-    } catch {
-      isHttpsUrl = false;
-    }
-  }
-
-  if (
-    typeof input.enabled !== 'boolean'
-    || !isValidChatId
-    || !text
-    || text.length > 1024
-    || intervalMinutes === undefined
-    || (imageUrl !== '' && !isDataUrl && !isHttpsUrl)
-  ) {
+  if (!Array.isArray(input.announcements) || input.announcements.length > TELEGRAM_ANNOUNCEMENT_MAX_ITEMS) {
     return null;
   }
 
-  return {
-    enabled: input.enabled,
-    chatId,
-    text,
-    imageUrl,
-    intervalMinutes,
-  };
+  const ids = new Set<string>();
+  const drafts: TelegramAnnouncementDraft[] = [];
+  for (const value of input.announcements) {
+    if (!value || typeof value !== 'object') return null;
+    const item = value as Record<string, unknown>;
+    const id = typeof item.id === 'string' ? item.id.trim() : '';
+    const chatIds = Array.isArray(item.chatIds)
+      ? item.chatIds.map((chatId) => typeof chatId === 'string' ? chatId.trim() : '')
+      : [];
+    const text = typeof item.text === 'string' ? item.text.trim() : '';
+    const imageUrl = typeof item.imageUrl === 'string' ? item.imageUrl.trim() : '';
+    const intervalMinutes = TELEGRAM_ANNOUNCEMENT_INTERVALS.find(
+      (interval) => interval === item.intervalMinutes,
+    );
+    const isDataUrl = imageUrl.length <= TELEGRAM_ANNOUNCEMENT_MAX_IMAGE_LENGTH
+      && /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/i.test(imageUrl);
+    let isHttpsUrl = false;
+    if (imageUrl.length <= 2048) {
+      try {
+        isHttpsUrl = new URL(imageUrl).protocol === 'https:';
+      } catch {
+        isHttpsUrl = false;
+      }
+    }
+
+    if (
+      !/^[A-Za-z0-9_-]{1,80}$/.test(id)
+      || ids.has(id)
+      || typeof item.enabled !== 'boolean'
+      || chatIds.length < 1
+      || chatIds.length > TELEGRAM_ANNOUNCEMENT_MAX_RECIPIENTS
+      || chatIds.some((chatId) => !/^-?\d{1,20}$/.test(chatId) && !/^@[A-Za-z0-9_]{5,32}$/.test(chatId))
+      || new Set(chatIds).size !== chatIds.length
+      || !text
+      || text.length > 1024
+      || intervalMinutes === undefined
+      || (imageUrl !== '' && !isDataUrl && !isHttpsUrl)
+    ) {
+      return null;
+    }
+
+    ids.add(id);
+    drafts.push({ id, enabled: item.enabled, chatIds, text, imageUrl, intervalMinutes });
+  }
+
+  return drafts;
 }
 
 export async function updateAdminTelegramAnnouncement(req: AdminRequest, res: Response): Promise<void> {
@@ -640,23 +655,21 @@ export async function updateAdminTelegramAnnouncement(req: AdminRequest, res: Re
     return;
   }
 
-  const draft = parseTelegramAnnouncementDraft(req.body);
-  if (!draft) {
+  const drafts = parseTelegramAnnouncementDrafts(req.body);
+  if (!drafts) {
     res.status(400).json({
       success: false,
-      message: 'Enter a valid chat ID, text (up to 1,024 characters), optional HTTPS image or PNG/JPEG upload, and a supported interval.',
+      message: `Add up to ${TELEGRAM_ANNOUNCEMENT_MAX_ITEMS} announcements. Each must have a unique ID, text (up to 1,024 characters), 1-${TELEGRAM_ANNOUNCEMENT_MAX_RECIPIENTS} unique valid chat IDs, an optional HTTPS image or PNG/JPEG upload, and a supported interval.`,
     });
     return;
   }
 
   try {
-    const telegramAnnouncement = await saveTelegramAnnouncementSettings(draft);
+    const telegramAnnouncements = await saveTelegramAnnouncementSettings(drafts);
     res.json({
       success: true,
-      telegramAnnouncement,
-      message: draft.enabled
-        ? `Settings saved. The first announcement is scheduled in ${draft.intervalMinutes} minutes.`
-        : 'Telegram announcement settings saved and automatic posting is paused.',
+      telegramAnnouncements,
+      message: `Saved ${telegramAnnouncements.length} Telegram announcement${telegramAnnouncements.length === 1 ? '' : 's'}. Each enabled announcement runs on its own schedule.`,
     });
   } catch (error) {
     console.error('[Admin Telegram Announcement Update Error]', error);
@@ -670,9 +683,13 @@ export async function sendAdminTelegramAnnouncementNow(req: AdminRequest, res: R
     return;
   }
   try {
-    const telegramAnnouncement = await getTelegramAnnouncementSettings();
-    await sendTelegramAnnouncement(telegramAnnouncement);
-    res.json({ success: true, message: 'Announcement sent to Telegram.' });
+    const id = typeof req.body?.id === 'string' ? req.body.id : '';
+    if (!id) {
+      res.status(400).json({ success: false, message: 'Select an announcement to send.' });
+      return;
+    }
+    await sendTelegramAnnouncement(id);
+    res.json({ success: true, message: 'Announcement sent to all configured Telegram destinations.' });
   } catch (error) {
     console.error('[Admin Telegram Announcement Send Error]', error);
     res.status(502).json({

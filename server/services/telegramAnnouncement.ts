@@ -1,15 +1,17 @@
 import { randomUUID } from 'node:crypto';
-import { FieldValue } from 'firebase-admin/firestore';
 import { firestore } from '../database/firebase.js';
 
 export const TELEGRAM_ANNOUNCEMENT_INTERVALS = [15, 30, 60, 120, 360, 720, 1440] as const;
 export const TELEGRAM_ANNOUNCEMENT_MAX_IMAGE_LENGTH = 900_000;
+export const TELEGRAM_ANNOUNCEMENT_MAX_ITEMS = 10;
+export const TELEGRAM_ANNOUNCEMENT_MAX_RECIPIENTS = 20;
 
 export type TelegramAnnouncementInterval = typeof TELEGRAM_ANNOUNCEMENT_INTERVALS[number];
 
 export interface TelegramAnnouncementSettings {
+  id: string;
   enabled: boolean;
-  chatId: string;
+  chatIds: string[];
   text: string;
   imageUrl: string;
   intervalMinutes: TelegramAnnouncementInterval;
@@ -19,13 +21,10 @@ export interface TelegramAnnouncementSettings {
   lastError: string;
 }
 
-export interface TelegramAnnouncementDraft {
-  enabled: boolean;
-  chatId: string;
-  text: string;
-  imageUrl: string;
-  intervalMinutes: TelegramAnnouncementInterval;
-}
+export type TelegramAnnouncementDraft = Pick<
+  TelegramAnnouncementSettings,
+  'id' | 'enabled' | 'chatIds' | 'text' | 'imageUrl' | 'intervalMinutes'
+>;
 
 export const DEFAULT_TELEGRAM_ANNOUNCEMENT_TEXT = [
   '🚀 NEW FEATURE ALERT! 💙',
@@ -40,55 +39,153 @@ export const DEFAULT_TELEGRAM_ANNOUNCEMENT_TEXT = [
 ].join('\n');
 
 const announcementRef = () => firestore.collection('app_config').doc('telegram_announcement');
+const announcementItems = () => announcementRef().collection('items');
 
-function getDefaultChatId(): string {
-  return process.env.TELEGRAM_ANNOUNCEMENT_CHAT_ID?.trim()
+function getDefaultChatIds(): string[] {
+  const chatId = process.env.TELEGRAM_ANNOUNCEMENT_CHAT_ID?.trim()
     || process.env.TELEGRAM_GROUP_CHAT_ID?.trim()
     || '';
+  return chatId ? [chatId] : [];
 }
 
-function normalizeSettings(data?: FirebaseFirestore.DocumentData): TelegramAnnouncementSettings {
+function normalizeAnnouncement(data: FirebaseFirestore.DocumentData, index: number): TelegramAnnouncementSettings {
   const intervalMinutes = TELEGRAM_ANNOUNCEMENT_INTERVALS.find(
-    (interval) => interval === data?.intervalMinutes,
+    (interval) => interval === data.intervalMinutes,
   ) ?? 60;
+  const chatIds = Array.isArray(data.chatIds)
+    ? data.chatIds.filter((chatId: unknown): chatId is string => typeof chatId === 'string')
+    : typeof data.chatId === 'string' && data.chatId
+      ? [data.chatId]
+      : [];
 
   return {
-    enabled: data?.enabled === true,
-    chatId: typeof data?.chatId === 'string' ? data.chatId : getDefaultChatId(),
-    text: typeof data?.text === 'string' ? data.text : DEFAULT_TELEGRAM_ANNOUNCEMENT_TEXT,
-    imageUrl: typeof data?.imageUrl === 'string' ? data.imageUrl : '',
+    id: typeof data.id === 'string' && data.id ? data.id : `legacy-${index + 1}`,
+    enabled: data.enabled === true,
+    chatIds,
+    text: typeof data.text === 'string' ? data.text : DEFAULT_TELEGRAM_ANNOUNCEMENT_TEXT,
+    imageUrl: typeof data.imageUrl === 'string' ? data.imageUrl : '',
     intervalMinutes,
-    updatedAt: typeof data?.updatedAt === 'number' ? data.updatedAt : 0,
-    nextRunAt: typeof data?.nextRunAt === 'number' ? data.nextRunAt : null,
-    lastSentAt: typeof data?.lastSentAt === 'number' ? data.lastSentAt : null,
-    lastError: typeof data?.lastError === 'string' ? data.lastError : '',
+    updatedAt: typeof data.updatedAt === 'number' ? data.updatedAt : 0,
+    nextRunAt: typeof data.nextRunAt === 'number' ? data.nextRunAt : null,
+    lastSentAt: typeof data.lastSentAt === 'number' ? data.lastSentAt : null,
+    lastError: typeof data.lastError === 'string' ? data.lastError : '',
   };
 }
 
-export async function getTelegramAnnouncementSettings(): Promise<TelegramAnnouncementSettings> {
-  const snapshot = await announcementRef().get();
-  return normalizeSettings(snapshot.data());
+function normalizeAnnouncements(data?: FirebaseFirestore.DocumentData): TelegramAnnouncementSettings[] {
+  if (data && (
+    typeof data.enabled === 'boolean'
+    || typeof data.chatId === 'string'
+    || typeof data.text === 'string'
+  )) {
+    return [normalizeAnnouncement(data, 0)];
+  }
+
+  return [];
+}
+
+function sortAnnouncements(items: FirebaseFirestore.QueryDocumentSnapshot[]): TelegramAnnouncementSettings[] {
+  return items
+    .sort((left, right) => {
+      const leftPosition = typeof left.data().position === 'number' ? left.data().position : 0;
+      const rightPosition = typeof right.data().position === 'number' ? right.data().position : 0;
+      return leftPosition - rightPosition || left.id.localeCompare(right.id);
+    })
+    .map((item, index) => normalizeAnnouncement({ ...item.data(), id: item.id }, index));
+}
+
+async function migrateLegacyAnnouncement(): Promise<void> {
+  const ref = announcementRef();
+  const itemsRef = announcementItems();
+  await firestore.runTransaction(async (transaction) => {
+    const [itemsSnapshot, parentSnapshot] = await Promise.all([
+      transaction.get(itemsRef),
+      transaction.get(ref),
+    ]);
+    const parentData = parentSnapshot.data();
+    if (itemsSnapshot.size > 0 || parentData?.multiAnnouncementSchemaVersion === 1) return;
+    if (!parentData || !normalizeAnnouncements(parentData).length) return;
+
+    const legacy = normalizeAnnouncement(parentData, 0);
+    transaction.set(itemsRef.doc(legacy.id), { ...legacy, position: 0 });
+    transaction.set(ref, { multiAnnouncementSchemaVersion: 1 }, { merge: true });
+  });
+}
+
+function createInitialAnnouncement(): TelegramAnnouncementSettings {
+  return {
+    id: 'default',
+    enabled: false,
+    chatIds: getDefaultChatIds(),
+    text: DEFAULT_TELEGRAM_ANNOUNCEMENT_TEXT,
+    imageUrl: '',
+    intervalMinutes: 60,
+    updatedAt: 0,
+    nextRunAt: null,
+    lastSentAt: null,
+    lastError: '',
+  };
+}
+
+export async function getTelegramAnnouncementSettings(): Promise<TelegramAnnouncementSettings[]> {
+  let snapshot = await announcementItems().get();
+  if (!snapshot.size) {
+    await migrateLegacyAnnouncement();
+    snapshot = await announcementItems().get();
+  }
+  if (snapshot.size) return sortAnnouncements(snapshot.docs);
+
+  const parent = await announcementRef().get();
+  return parent.data()?.multiAnnouncementSchemaVersion === 1
+    ? []
+    : [createInitialAnnouncement()];
 }
 
 export async function saveTelegramAnnouncementSettings(
-  draft: TelegramAnnouncementDraft,
-): Promise<TelegramAnnouncementSettings> {
-  const ref = announcementRef();
-  const currentSnapshot = await ref.get();
-  const current = normalizeSettings(currentSnapshot.data());
+  drafts: TelegramAnnouncementDraft[],
+): Promise<TelegramAnnouncementSettings[]> {
+  const parentRef = announcementRef();
+  const itemsRef = announcementItems();
   const now = Date.now();
-  const nextRunAt = draft.enabled ? now + draft.intervalMinutes * 60_000 : null;
 
-  const settings: TelegramAnnouncementSettings = {
-    ...draft,
-    updatedAt: now,
-    nextRunAt,
-    lastSentAt: current.lastSentAt,
-    lastError: '',
-  };
+  return firestore.runTransaction(async (transaction) => {
+    const [itemsSnapshot] = await Promise.all([
+      transaction.get(itemsRef),
+      transaction.get(parentRef),
+    ]);
+    const current = sortAnnouncements(itemsSnapshot.docs);
+    const currentById = new Map(current.map((item) => [item.id, item]));
+    const requestedIds = new Set(drafts.map((draft) => draft.id));
+    const announcements = drafts.map((draft): TelegramAnnouncementSettings => {
+      const previous = currentById.get(draft.id);
+      const nextRunAt = draft.enabled
+        ? previous?.enabled && previous.intervalMinutes === draft.intervalMinutes
+          ? previous.nextRunAt ?? now + draft.intervalMinutes * 60_000
+          : now + draft.intervalMinutes * 60_000
+        : null;
 
-  await ref.set(settings);
-  return settings;
+      return {
+        ...draft,
+        updatedAt: now,
+        nextRunAt,
+        lastSentAt: previous?.lastSentAt ?? null,
+        lastError: previous?.lastError ?? '',
+      };
+    });
+    for (const existing of itemsSnapshot.docs) {
+      if (!requestedIds.has(existing.id)) transaction.delete(existing.ref);
+    }
+    announcements.forEach((announcement, index) => {
+      const existing = itemsSnapshot.docs.find((item) => item.id === announcement.id);
+      transaction.set(
+        itemsRef.doc(announcement.id),
+        { ...(existing?.data() ?? {}), ...announcement, position: index },
+        { merge: true },
+      );
+    });
+    transaction.set(parentRef, { multiAnnouncementSchemaVersion: 1, updatedAt: now }, { merge: true });
+    return announcements;
+  });
 }
 
 function getBotToken(): string {
@@ -99,8 +196,8 @@ function validateSendSettings(settings: TelegramAnnouncementSettings): void {
   if (!getBotToken()) {
     throw new Error('Set TELEGRAM_ANNOUNCEMENT_BOT_TOKEN in the backend environment.');
   }
-  if (!settings.chatId.trim()) {
-    throw new Error('Enter the Telegram group or channel chat ID in the admin settings.');
+  if (!settings.chatIds.length) {
+    throw new Error('Add at least one Telegram group or channel chat ID to this announcement.');
   }
   if (!settings.text.trim() || settings.text.length > 1024) {
     throw new Error('Telegram announcement text must contain 1 to 1,024 characters.');
@@ -129,15 +226,13 @@ async function callTelegram(method: string, body: BodyInit, contentType?: string
   }
 }
 
-export async function sendTelegramAnnouncement(settings: TelegramAnnouncementSettings): Promise<void> {
-  validateSendSettings(settings);
+async function sendToChat(settings: TelegramAnnouncementSettings, chatId: string): Promise<void> {
   const image = settings.imageUrl.trim();
-
   if (!image) {
     await callTelegram(
       'sendMessage',
       JSON.stringify({
-        chat_id: settings.chatId,
+        chat_id: chatId,
         text: settings.text,
         disable_web_page_preview: true,
       }),
@@ -151,7 +246,7 @@ export async function sendTelegramAnnouncement(settings: TelegramAnnouncementSet
     const mimeType = dataUrlMatch[1].toLowerCase();
     const imageBytes = new Uint8Array(Buffer.from(dataUrlMatch[2], 'base64'));
     const form = new FormData();
-    form.set('chat_id', settings.chatId);
+    form.set('chat_id', chatId);
     form.set('caption', settings.text);
     form.set(
       'photo',
@@ -165,7 +260,7 @@ export async function sendTelegramAnnouncement(settings: TelegramAnnouncementSet
   await callTelegram(
     'sendPhoto',
     JSON.stringify({
-      chat_id: settings.chatId,
+      chat_id: chatId,
       photo: image,
       caption: settings.text,
     }),
@@ -173,69 +268,128 @@ export async function sendTelegramAnnouncement(settings: TelegramAnnouncementSet
   );
 }
 
-export async function sendTelegramAnnouncementNow(settings: TelegramAnnouncementSettings): Promise<void> {
+export async function sendTelegramAnnouncement(settings: TelegramAnnouncementSettings): Promise<void> {
+  validateSendSettings(settings);
+  const results = await Promise.allSettled(
+    settings.chatIds.map((chatId) => sendToChat(settings, chatId)),
+  );
+  const failures = results.flatMap((result, index) => (
+    result.status === 'rejected'
+      ? [`${settings.chatIds[index]}: ${result.reason instanceof Error ? result.reason.message : 'Unknown Telegram send failure.'}`]
+      : []
+  ));
+  if (failures.length) {
+    throw new Error(`Could not deliver to all Telegram destinations. ${failures.join('; ')}`);
+  }
+}
+
+async function updateAnnouncementStatus(
+  id: string,
+  update: Partial<Pick<TelegramAnnouncementSettings, 'lastSentAt' | 'nextRunAt' | 'lastError'>>,
+): Promise<void> {
+  const ref = announcementItems().doc(id);
+  await firestore.runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(ref);
+    if (!snapshot.exists) return;
+    transaction.set(ref, update, { merge: true });
+  });
+}
+
+export async function sendTelegramAnnouncementNow(id: string): Promise<void> {
+  const announcements = await getTelegramAnnouncementSettings();
+  const settings = announcements.find((item) => item.id === id);
+  if (!settings) {
+    throw new Error('Select an announcement that has been saved before sending it.');
+  }
   await sendTelegramAnnouncement(settings);
-  await announcementRef().set({
-    lastSentAt: Date.now(),
+  const sentAt = Date.now();
+  await updateAnnouncementStatus(id, {
+    lastSentAt: sentAt,
+    nextRunAt: settings.enabled ? sentAt + settings.intervalMinutes * 60_000 : null,
     lastError: '',
-  }, { merge: true });
+  });
 }
 
 interface ClaimedAnnouncement {
+  id: string;
   lockId: string;
   settings: TelegramAnnouncementSettings;
 }
 
-async function claimDueAnnouncement(now: number): Promise<ClaimedAnnouncement | null> {
-  const ref = announcementRef();
-  return firestore.runTransaction(async (transaction) => {
-    const snapshot = await transaction.get(ref);
-    const settings = normalizeSettings(snapshot.data());
-    const data = snapshot.data();
-    const lockUntil = typeof data?.lockUntil === 'number' ? data.lockUntil : 0;
-    if (!snapshot.exists || !settings.enabled || settings.nextRunAt === null || settings.nextRunAt > now || lockUntil > now) {
-      return null;
-    }
-
-    const lockId = randomUUID();
-    transaction.set(ref, { lockId, lockUntil: now + 60_000 }, { merge: true });
-    return { lockId, settings };
+async function claimDueAnnouncement(now: number, excludedIds: ReadonlySet<string>): Promise<ClaimedAnnouncement | null> {
+  const items = await announcementItems().get();
+  const orderedItems = [...items.docs].sort((left, right) => {
+    const leftPosition = typeof left.data().position === 'number' ? left.data().position : 0;
+    const rightPosition = typeof right.data().position === 'number' ? right.data().position : 0;
+    return leftPosition - rightPosition || left.id.localeCompare(right.id);
   });
+
+  for (const item of orderedItems) {
+    if (excludedIds.has(item.id)) continue;
+    const lockId = randomUUID();
+    const claimed = await firestore.runTransaction(async (transaction) => {
+      const snapshot = await transaction.get(item.ref);
+      if (!snapshot.exists) return null;
+      const data = snapshot.data();
+      const settings = normalizeAnnouncement({ ...data, id: snapshot.id }, 0);
+      const lockUntil = typeof data?.lockUntil === 'number' ? data.lockUntil : 0;
+      if (!settings.enabled || settings.nextRunAt === null || settings.nextRunAt > now || lockUntil > now) {
+        return null;
+      }
+
+      transaction.set(item.ref, { lockId, lockUntil: now + 60_000 }, { merge: true });
+      return settings;
+    });
+    if (claimed) return { id: item.id, lockId, settings: claimed };
+  }
+  return null;
 }
 
 async function updateClaimedAnnouncement(
+  id: string,
   lockId: string,
-  update: Record<string, unknown>,
+  update: Partial<Pick<TelegramAnnouncementSettings, 'lastSentAt' | 'nextRunAt' | 'lastError'>>,
 ): Promise<void> {
-  const ref = announcementRef();
+  const ref = announcementItems().doc(id);
   await firestore.runTransaction(async (transaction) => {
     const snapshot = await transaction.get(ref);
     if (snapshot.data()?.lockId !== lockId) return;
     transaction.set(ref, {
       ...update,
-      lockId: FieldValue.delete(),
-      lockUntil: FieldValue.delete(),
+      lockId: null,
+      lockUntil: null,
     }, { merge: true });
   });
 }
 
 export async function sendDueTelegramAnnouncement(now = Date.now()): Promise<boolean> {
-  const claim = await claimDueAnnouncement(now);
-  if (!claim) return false;
+  await migrateLegacyAnnouncement();
+  const attemptedIds = new Set<string>();
+  const errors: string[] = [];
+  let sent = false;
 
-  try {
-    await sendTelegramAnnouncement(claim.settings);
-    const sentAt = Date.now();
-    await updateClaimedAnnouncement(claim.lockId, {
-      lastSentAt: sentAt,
-      nextRunAt: sentAt + claim.settings.intervalMinutes * 60_000,
-      lastError: '',
-    });
-    console.info('[Telegram Announcement] Scheduled post sent.');
-    return true;
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Unknown Telegram send failure.';
-    await updateClaimedAnnouncement(claim.lockId, { lastError: message });
-    throw error;
+  for (let attempt = 0; attempt < TELEGRAM_ANNOUNCEMENT_MAX_ITEMS; attempt += 1) {
+    const claim = await claimDueAnnouncement(now, attemptedIds);
+    if (!claim) break;
+    attemptedIds.add(claim.id);
+
+    try {
+      await sendTelegramAnnouncement(claim.settings);
+      const sentAt = Date.now();
+      await updateClaimedAnnouncement(claim.id, claim.lockId, {
+        lastSentAt: sentAt,
+        nextRunAt: sentAt + claim.settings.intervalMinutes * 60_000,
+        lastError: '',
+      });
+      console.info(`[Telegram Announcement] Scheduled post ${claim.id} sent.`);
+      sent = true;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown Telegram send failure.';
+      await updateClaimedAnnouncement(claim.id, claim.lockId, { lastError: message });
+      errors.push(`${claim.id}: ${message}`);
+    }
   }
+
+  if (errors.length) throw new Error(errors.join(' | '));
+  return sent;
 }
