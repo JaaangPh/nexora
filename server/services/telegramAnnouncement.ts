@@ -9,10 +9,15 @@ export const TELEGRAM_ANNOUNCEMENT_MAX_SAVED_DESTINATIONS = 100;
 
 export type TelegramAnnouncementInterval = typeof TELEGRAM_ANNOUNCEMENT_INTERVALS[number];
 
+export interface TelegramAnnouncementDestination {
+  chatId: string;
+  topicId: string;
+}
+
 export interface TelegramAnnouncementSettings {
   id: string;
   enabled: boolean;
-  chatIds: string[];
+  destinations: TelegramAnnouncementDestination[];
   text: string;
   imageUrl: string;
   intervalMinutes: TelegramAnnouncementInterval;
@@ -24,7 +29,7 @@ export interface TelegramAnnouncementSettings {
 
 export type TelegramAnnouncementDraft = Pick<
   TelegramAnnouncementSettings,
-  'id' | 'enabled' | 'chatIds' | 'text' | 'imageUrl' | 'intervalMinutes'
+  'id' | 'enabled' | 'destinations' | 'text' | 'imageUrl' | 'intervalMinutes'
 >;
 
 export const DEFAULT_TELEGRAM_ANNOUNCEMENT_TEXT = [
@@ -42,27 +47,41 @@ export const DEFAULT_TELEGRAM_ANNOUNCEMENT_TEXT = [
 const announcementRef = () => firestore.collection('app_config').doc('telegram_announcement');
 const announcementItems = () => announcementRef().collection('items');
 
-function getDefaultChatIds(): string[] {
+function getDefaultDestinations(): TelegramAnnouncementDestination[] {
   const chatId = process.env.TELEGRAM_ANNOUNCEMENT_CHAT_ID?.trim()
     || process.env.TELEGRAM_GROUP_CHAT_ID?.trim()
     || '';
-  return chatId ? [chatId] : [];
+  return chatId ? [{ chatId, topicId: '' }] : [];
 }
 
 function normalizeAnnouncement(data: FirebaseFirestore.DocumentData, index: number): TelegramAnnouncementSettings {
   const intervalMinutes = TELEGRAM_ANNOUNCEMENT_INTERVALS.find(
     (interval) => interval === data.intervalMinutes,
   ) ?? 60;
-  const chatIds = Array.isArray(data.chatIds)
-    ? data.chatIds.filter((chatId: unknown): chatId is string => typeof chatId === 'string')
-    : typeof data.chatId === 'string' && data.chatId
-      ? [data.chatId]
-      : [];
+  const destinations = Array.isArray(data.destinations)
+    ? data.destinations.flatMap((destination: unknown) => {
+      if (!destination || typeof destination !== 'object') return [];
+      const item = destination as Record<string, unknown>;
+      if (typeof item.chatId !== 'string') return [];
+      return [{
+        chatId: item.chatId,
+        topicId: typeof item.topicId === 'string'
+          ? item.topicId
+          : typeof item.topicId === 'number' ? String(item.topicId) : '',
+      }];
+    })
+    : Array.isArray(data.chatIds)
+      ? data.chatIds
+        .filter((chatId: unknown): chatId is string => typeof chatId === 'string')
+        .map((chatId: string) => ({ chatId, topicId: '' }))
+      : typeof data.chatId === 'string' && data.chatId
+        ? [{ chatId: data.chatId, topicId: '' }]
+        : [];
 
   return {
     id: typeof data.id === 'string' && data.id ? data.id : `legacy-${index + 1}`,
     enabled: data.enabled === true,
-    chatIds,
+    destinations,
     text: typeof data.text === 'string' ? data.text : DEFAULT_TELEGRAM_ANNOUNCEMENT_TEXT,
     imageUrl: typeof data.imageUrl === 'string' ? data.imageUrl : '',
     intervalMinutes,
@@ -117,7 +136,7 @@ function createInitialAnnouncement(): TelegramAnnouncementSettings {
   return {
     id: 'default',
     enabled: false,
-    chatIds: getDefaultChatIds(),
+    destinations: getDefaultDestinations(),
     text: DEFAULT_TELEGRAM_ANNOUNCEMENT_TEXT,
     imageUrl: '',
     intervalMinutes: 60,
@@ -142,15 +161,37 @@ export async function getTelegramAnnouncementSettings(): Promise<TelegramAnnounc
     : [createInitialAnnouncement()];
 }
 
-export async function getTelegramAnnouncementDestinations(): Promise<string[]> {
-  const snapshot = await announcementRef().get();
-  const destinations = snapshot.data()?.destinations;
-  return Array.isArray(destinations)
-    ? [...new Set(destinations.filter((item: unknown): item is string => typeof item === 'string'))]
-    : [];
+function normalizeDestinationList(value: unknown): TelegramAnnouncementDestination[] {
+  if (!Array.isArray(value)) return [];
+  const destinations = value.flatMap((item: unknown) => {
+    if (typeof item === 'string') return [{ chatId: item, topicId: '' }];
+    if (!item || typeof item !== 'object') return [];
+    const destination = item as Record<string, unknown>;
+    if (typeof destination.chatId !== 'string') return [];
+    return [{
+      chatId: destination.chatId,
+      topicId: typeof destination.topicId === 'string'
+        ? destination.topicId
+        : typeof destination.topicId === 'number' ? String(destination.topicId) : '',
+    }];
+  });
+  const unique = new Map<string, TelegramAnnouncementDestination>();
+  destinations.forEach((destination) => {
+    unique.set(`${destination.chatId}\u0000${destination.topicId}`, destination);
+  });
+  return [...unique.values()];
 }
 
-export async function saveTelegramAnnouncementDestinations(destinations: string[]): Promise<string[]> {
+export async function getTelegramAnnouncementDestinations(): Promise<TelegramAnnouncementDestination[]> {
+  const snapshot = await announcementRef().get();
+  const saved = normalizeDestinationList(snapshot.data()?.destinations);
+  const configured = (await getTelegramAnnouncementSettings()).flatMap((item) => item.destinations);
+  return normalizeDestinationList([...saved, ...configured]);
+}
+
+export async function saveTelegramAnnouncementDestinations(
+  destinations: TelegramAnnouncementDestination[],
+): Promise<TelegramAnnouncementDestination[]> {
   await announcementRef().set({ destinations }, { merge: true });
   return destinations;
 }
@@ -210,8 +251,8 @@ function validateSendSettings(settings: TelegramAnnouncementSettings): void {
   if (!getBotToken()) {
     throw new Error('Set TELEGRAM_ANNOUNCEMENT_BOT_TOKEN in the backend environment.');
   }
-  if (!settings.chatIds.length) {
-    throw new Error('Add at least one Telegram group or channel chat ID to this announcement.');
+  if (!settings.destinations.length) {
+    throw new Error('Select at least one saved Telegram group or channel destination for this announcement.');
   }
   if (!settings.text.trim() || settings.text.length > 1024) {
     throw new Error('Telegram announcement text must contain 1 to 1,024 characters.');
@@ -240,15 +281,22 @@ async function callTelegram(method: string, body: BodyInit, contentType?: string
   }
 }
 
-async function sendToChat(settings: TelegramAnnouncementSettings, chatId: string): Promise<void> {
+async function sendToChat(
+  settings: TelegramAnnouncementSettings,
+  destination: TelegramAnnouncementDestination,
+): Promise<void> {
+  const topicFields = destination.topicId
+    ? { message_thread_id: Number(destination.topicId) }
+    : {};
   const image = settings.imageUrl.trim();
   if (!image) {
     await callTelegram(
       'sendMessage',
       JSON.stringify({
-        chat_id: chatId,
+        chat_id: destination.chatId,
         text: settings.text,
         disable_web_page_preview: true,
+        ...topicFields,
       }),
       'application/json',
     );
@@ -260,7 +308,8 @@ async function sendToChat(settings: TelegramAnnouncementSettings, chatId: string
     const mimeType = dataUrlMatch[1].toLowerCase();
     const imageBytes = new Uint8Array(Buffer.from(dataUrlMatch[2], 'base64'));
     const form = new FormData();
-    form.set('chat_id', chatId);
+    form.set('chat_id', destination.chatId);
+    if (destination.topicId) form.set('message_thread_id', destination.topicId);
     form.set('caption', settings.text);
     form.set(
       'photo',
@@ -274,9 +323,10 @@ async function sendToChat(settings: TelegramAnnouncementSettings, chatId: string
   await callTelegram(
     'sendPhoto',
     JSON.stringify({
-      chat_id: chatId,
+      chat_id: destination.chatId,
       photo: image,
       caption: settings.text,
+      ...topicFields,
     }),
     'application/json',
   );
@@ -285,11 +335,11 @@ async function sendToChat(settings: TelegramAnnouncementSettings, chatId: string
 export async function sendTelegramAnnouncement(settings: TelegramAnnouncementSettings): Promise<void> {
   validateSendSettings(settings);
   const results = await Promise.allSettled(
-    settings.chatIds.map((chatId) => sendToChat(settings, chatId)),
+    settings.destinations.map((destination) => sendToChat(settings, destination)),
   );
   const failures = results.flatMap((result, index) => (
     result.status === 'rejected'
-      ? [`${settings.chatIds[index]}: ${result.reason instanceof Error ? result.reason.message : 'Unknown Telegram send failure.'}`]
+      ? [`${settings.destinations[index].chatId}: ${result.reason instanceof Error ? result.reason.message : 'Unknown Telegram send failure.'}`]
       : []
   ));
   if (failures.length) {

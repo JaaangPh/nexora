@@ -167,13 +167,13 @@ All three variables must be set for notifications to be sent; if the topic ID is
 2. Add the bot to your target group or channel. For a channel, make it an administrator; for a group, allow it to send messages and photos.
 3. Configure `TELEGRAM_ANNOUNCEMENT_BOT_TOKEN` in the backend environment. This must be the dedicated announcement bot token; it is separate from the signup bot's `TELEGRAM_BOT_TOKEN`. Never use a `VITE_` variable. Optionally set `TELEGRAM_ANNOUNCEMENT_CHAT_ID` as the initial chat ID.
 4. Find the target chat ID:
-   * In a group, send `/start@YourBotUsername` in the group. Forum groups receive announcements in General; this setting does not select a specific topic.
+   * In a group, send `/start@YourBotUsername` in the group or forum topic where you want posts.
    * In a channel, publish a post after adding the bot as an administrator.
-   * In a backend PowerShell terminal where the announcement bot token is available as an environment variable, run `Invoke-RestMethod "https://api.telegram.org/bot$env:TELEGRAM_ANNOUNCEMENT_BOT_TOKEN/getUpdates"`, then read `message.chat.id` or `channel_post.chat.id` from the matching update. A supergroup ID commonly starts with `-100`. Do not share the token-bearing URL or terminal output.
-5. Sign in to `/admin`, open **Telegram auto-announcement**, and add each group/channel chat ID under **Saved group/channel destinations**. Each ID is saved to a reusable list; select the saved destinations you want in each announcement. You can also enter custom IDs directly in the announcement. Add the bot to every destination and grant it permission to post.
+   * In a backend PowerShell terminal where the announcement bot token is available as an environment variable, run `Invoke-RestMethod "https://api.telegram.org/bot$env:TELEGRAM_ANNOUNCEMENT_BOT_TOKEN/getUpdates"`, then read `message.chat.id` or `channel_post.chat.id` from the matching update. For a forum topic, also read `message.message_thread_id`. A supergroup ID commonly starts with `-100`. Do not share the token-bearing URL or terminal output.
+5. Sign in to `/admin`, open **Telegram auto-announcement**, and add each group/channel chat ID under **Saved group/channel destinations**. For a forum topic, also enter its topic ID; leave it blank for a channel or the group's default topic. Each saved destination is reusable; select the destinations you want in each announcement. Add the bot to every destination and grant it permission to post.
 6. Select **Add announcement**. You can manage up to 10 announcements, each with its own caption, optional PNG/JPEG image or HTTPS image URL, posting interval, and automatic-posting toggle. Each announcement can use up to 20 destinations.
 7. Select **Save all announcements** to save all entries. Each enabled entry has an independent schedule and the first post is sent after its selected interval. Use **Save & send now** to immediately send the selected announcement to all its destinations.
-8. Remove an announcement with its trash button, then save to apply the change. Removing a saved destination from the reusable list does not change existing announcements that already use it.
+8. Remove an announcement with its trash button, then save to apply the change. To remove a destination from the reusable list, first unselect it from every announcement and save.
 
 Scheduled settings and delivery status are stored in Firestore. To run scheduled posts on Vercel with cron-job.org:
 

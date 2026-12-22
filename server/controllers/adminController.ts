@@ -29,6 +29,7 @@ import {
   TELEGRAM_ANNOUNCEMENT_MAX_SAVED_DESTINATIONS,
   getTelegramAnnouncementDestinations,
   saveTelegramAnnouncementDestinations,
+  type TelegramAnnouncementDestination,
   type TelegramAnnouncementDraft,
 } from '../services/telegramAnnouncement.js';
 import {
@@ -597,6 +598,34 @@ export async function getAdminTelegramAnnouncement(req: AdminRequest, res: Respo
   }
 }
 
+function parseTelegramAnnouncementDestination(value: unknown): TelegramAnnouncementDestination | null {
+  const item = typeof value === 'string'
+    ? { chatId: value, topicId: '' }
+    : value && typeof value === 'object'
+      ? value as Record<string, unknown>
+      : null;
+  if (!item || typeof item.chatId !== 'string') return null;
+
+  const chatId = item.chatId.trim();
+  const topicId = item.topicId === undefined || item.topicId === null
+    ? ''
+    : typeof item.topicId === 'string' || typeof item.topicId === 'number'
+      ? String(item.topicId).trim()
+      : null;
+  if (
+    (!/^-?\d{1,20}$/.test(chatId) && !/^@[A-Za-z0-9_]{5,32}$/.test(chatId))
+    || topicId === null
+    || (topicId !== '' && (!/^[1-9]\d{0,9}$/.test(topicId) || Number(topicId) > 2_147_483_647))
+  ) {
+    return null;
+  }
+  return { chatId, topicId };
+}
+
+function telegramDestinationKey(destination: TelegramAnnouncementDestination): string {
+  return `${destination.chatId}\u0000${destination.topicId}`;
+}
+
 export async function getAdminTelegramAnnouncementDestinations(req: AdminRequest, res: Response): Promise<void> {
   if (req.adminRole !== 'admin') {
     res.status(403).json({ success: false, message: 'Only administrators can manage Telegram destinations.' });
@@ -619,18 +648,22 @@ export async function updateAdminTelegramAnnouncementDestinations(req: AdminRequ
   const input = req.body && typeof req.body === 'object'
     ? (req.body as Record<string, unknown>).destinations
     : null;
-  const destinations = Array.isArray(input)
-    ? input.map((item) => typeof item === 'string' ? item.trim() : '')
+  const parsedDestinations = Array.isArray(input)
+    ? input.map(parseTelegramAnnouncementDestination)
     : null;
+  const destinations = parsedDestinations?.filter(
+    (destination): destination is TelegramAnnouncementDestination => destination !== null,
+  ) ?? null;
   if (
     !destinations
+    || !parsedDestinations
+    || destinations.length !== parsedDestinations.length
     || destinations.length > TELEGRAM_ANNOUNCEMENT_MAX_SAVED_DESTINATIONS
-    || destinations.some((chatId) => !/^-?\d{1,20}$/.test(chatId) && !/^@[A-Za-z0-9_]{5,32}$/.test(chatId))
-    || new Set(destinations).size !== destinations.length
+    || new Set(destinations.map(telegramDestinationKey)).size !== destinations.length
   ) {
     res.status(400).json({
       success: false,
-      message: `Save up to ${TELEGRAM_ANNOUNCEMENT_MAX_SAVED_DESTINATIONS} unique valid group/channel chat IDs.`,
+      message: `Save up to ${TELEGRAM_ANNOUNCEMENT_MAX_SAVED_DESTINATIONS} unique destinations with valid group/channel and optional topic IDs.`,
     });
     return;
   }
@@ -657,9 +690,13 @@ function parseTelegramAnnouncementDrafts(body: unknown): TelegramAnnouncementDra
     if (!value || typeof value !== 'object') return null;
     const item = value as Record<string, unknown>;
     const id = typeof item.id === 'string' ? item.id.trim() : '';
-    const chatIds = Array.isArray(item.chatIds)
-      ? item.chatIds.map((chatId) => typeof chatId === 'string' ? chatId.trim() : '')
-      : [];
+    const rawDestinations = Array.isArray(item.destinations)
+      ? item.destinations
+      : Array.isArray(item.chatIds) ? item.chatIds : [];
+    const parsedDestinations = rawDestinations.map(parseTelegramAnnouncementDestination);
+    const destinations = parsedDestinations.filter(
+      (destination): destination is TelegramAnnouncementDestination => destination !== null,
+    );
     const text = typeof item.text === 'string' ? item.text.trim() : '';
     const imageUrl = typeof item.imageUrl === 'string' ? item.imageUrl.trim() : '';
     const intervalMinutes = TELEGRAM_ANNOUNCEMENT_INTERVALS.find(
@@ -680,10 +717,10 @@ function parseTelegramAnnouncementDrafts(body: unknown): TelegramAnnouncementDra
       !/^[A-Za-z0-9_-]{1,80}$/.test(id)
       || ids.has(id)
       || typeof item.enabled !== 'boolean'
-      || chatIds.length < 1
-      || chatIds.length > TELEGRAM_ANNOUNCEMENT_MAX_RECIPIENTS
-      || chatIds.some((chatId) => !/^-?\d{1,20}$/.test(chatId) && !/^@[A-Za-z0-9_]{5,32}$/.test(chatId))
-      || new Set(chatIds).size !== chatIds.length
+      || destinations.length !== rawDestinations.length
+      || destinations.length < 1
+      || destinations.length > TELEGRAM_ANNOUNCEMENT_MAX_RECIPIENTS
+      || new Set(destinations.map(telegramDestinationKey)).size !== destinations.length
       || !text
       || text.length > 1024
       || intervalMinutes === undefined
@@ -693,7 +730,7 @@ function parseTelegramAnnouncementDrafts(body: unknown): TelegramAnnouncementDra
     }
 
     ids.add(id);
-    drafts.push({ id, enabled: item.enabled, chatIds, text, imageUrl, intervalMinutes });
+    drafts.push({ id, enabled: item.enabled, destinations, text, imageUrl, intervalMinutes });
   }
 
   return drafts;
@@ -709,7 +746,7 @@ export async function updateAdminTelegramAnnouncement(req: AdminRequest, res: Re
   if (!drafts) {
     res.status(400).json({
       success: false,
-      message: `Add up to ${TELEGRAM_ANNOUNCEMENT_MAX_ITEMS} announcements. Each must have a unique ID, text (up to 1,024 characters), 1-${TELEGRAM_ANNOUNCEMENT_MAX_RECIPIENTS} unique valid chat IDs, an optional HTTPS image or PNG/JPEG upload, and a supported interval.`,
+      message: `Add up to ${TELEGRAM_ANNOUNCEMENT_MAX_ITEMS} announcements. Each must have a unique ID, text (up to 1,024 characters), 1-${TELEGRAM_ANNOUNCEMENT_MAX_RECIPIENTS} unique valid destinations (group/channel chat ID and optional topic ID), an optional HTTPS image or PNG/JPEG upload, and a supported interval.`,
     });
     return;
   }
