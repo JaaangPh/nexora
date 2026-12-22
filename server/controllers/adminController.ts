@@ -26,6 +26,9 @@ import {
   TELEGRAM_ANNOUNCEMENT_MAX_IMAGE_LENGTH,
   TELEGRAM_ANNOUNCEMENT_MAX_ITEMS,
   TELEGRAM_ANNOUNCEMENT_MAX_RECIPIENTS,
+  TELEGRAM_ANNOUNCEMENT_MAX_SAVED_DESTINATIONS,
+  getTelegramAnnouncementDestinations,
+  saveTelegramAnnouncementDestinations,
   type TelegramAnnouncementDraft,
 } from '../services/telegramAnnouncement.js';
 import {
@@ -591,6 +594,53 @@ export async function getAdminTelegramAnnouncement(req: AdminRequest, res: Respo
   } catch (error) {
     console.error('[Admin Telegram Announcement Error]', error);
     res.status(500).json({ success: false, message: 'Could not load Telegram announcement settings.' });
+  }
+}
+
+export async function getAdminTelegramAnnouncementDestinations(req: AdminRequest, res: Response): Promise<void> {
+  if (req.adminRole !== 'admin') {
+    res.status(403).json({ success: false, message: 'Only administrators can manage Telegram destinations.' });
+    return;
+  }
+  try {
+    const destinations = await getTelegramAnnouncementDestinations();
+    res.json({ success: true, destinations });
+  } catch (error) {
+    console.error('[Admin Telegram Destinations Error]', error);
+    res.status(500).json({ success: false, message: 'Could not load saved Telegram destinations.' });
+  }
+}
+
+export async function updateAdminTelegramAnnouncementDestinations(req: AdminRequest, res: Response): Promise<void> {
+  if (req.adminRole !== 'admin') {
+    res.status(403).json({ success: false, message: 'Only administrators can manage Telegram destinations.' });
+    return;
+  }
+  const input = req.body && typeof req.body === 'object'
+    ? (req.body as Record<string, unknown>).destinations
+    : null;
+  const destinations = Array.isArray(input)
+    ? input.map((item) => typeof item === 'string' ? item.trim() : '')
+    : null;
+  if (
+    !destinations
+    || destinations.length > TELEGRAM_ANNOUNCEMENT_MAX_SAVED_DESTINATIONS
+    || destinations.some((chatId) => !/^-?\d{1,20}$/.test(chatId) && !/^@[A-Za-z0-9_]{5,32}$/.test(chatId))
+    || new Set(destinations).size !== destinations.length
+  ) {
+    res.status(400).json({
+      success: false,
+      message: `Save up to ${TELEGRAM_ANNOUNCEMENT_MAX_SAVED_DESTINATIONS} unique valid group/channel chat IDs.`,
+    });
+    return;
+  }
+
+  try {
+    const savedDestinations = await saveTelegramAnnouncementDestinations(destinations);
+    res.json({ success: true, destinations: savedDestinations, message: 'Saved Telegram destination list updated.' });
+  } catch (error) {
+    console.error('[Admin Telegram Destinations Update Error]', error);
+    res.status(500).json({ success: false, message: 'Could not save Telegram destinations.' });
   }
 }
 

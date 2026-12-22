@@ -5,6 +5,7 @@ export const TELEGRAM_ANNOUNCEMENT_INTERVALS = [15, 30, 60, 120, 360, 720, 1440]
 export const TELEGRAM_ANNOUNCEMENT_MAX_IMAGE_LENGTH = 900_000;
 export const TELEGRAM_ANNOUNCEMENT_MAX_ITEMS = 10;
 export const TELEGRAM_ANNOUNCEMENT_MAX_RECIPIENTS = 20;
+export const TELEGRAM_ANNOUNCEMENT_MAX_SAVED_DESTINATIONS = 100;
 
 export type TelegramAnnouncementInterval = typeof TELEGRAM_ANNOUNCEMENT_INTERVALS[number];
 
@@ -139,6 +140,19 @@ export async function getTelegramAnnouncementSettings(): Promise<TelegramAnnounc
   return parent.data()?.multiAnnouncementSchemaVersion === 1
     ? []
     : [createInitialAnnouncement()];
+}
+
+export async function getTelegramAnnouncementDestinations(): Promise<string[]> {
+  const snapshot = await announcementRef().get();
+  const destinations = snapshot.data()?.destinations;
+  return Array.isArray(destinations)
+    ? [...new Set(destinations.filter((item: unknown): item is string => typeof item === 'string'))]
+    : [];
+}
+
+export async function saveTelegramAnnouncementDestinations(destinations: string[]): Promise<string[]> {
+  await announcementRef().set({ destinations }, { merge: true });
+  return destinations;
 }
 
 export async function saveTelegramAnnouncementSettings(

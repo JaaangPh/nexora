@@ -170,9 +170,10 @@ All three variables must be set for notifications to be sent; if the topic ID is
    * In a group, send `/start@YourBotUsername` in the group. Forum groups receive announcements in General; this setting does not select a specific topic.
    * In a channel, publish a post after adding the bot as an administrator.
    * In a backend PowerShell terminal where the announcement bot token is available as an environment variable, run `Invoke-RestMethod "https://api.telegram.org/bot$env:TELEGRAM_ANNOUNCEMENT_BOT_TOKEN/getUpdates"`, then read `message.chat.id` or `channel_post.chat.id` from the matching update. A supergroup ID commonly starts with `-100`. Do not share the token-bearing URL or terminal output.
-5. Sign in to `/admin`, open **Telegram auto-announcement**, and select **Add announcement**. You can manage up to 10 announcements, each with its own caption, optional PNG/JPEG image or HTTPS image URL, posting interval, and automatic-posting toggle. Enter one or more group/channel chat IDs, one per line (up to 20); add the bot to every destination and grant it permission to post.
-6. Select **Save all announcements** to save all entries. Each enabled entry has an independent schedule and the first post is sent after its selected interval. Use **Save & send now** to immediately send the selected announcement to all its destinations.
-7. Remove an entry with its trash button, then save to apply the change. To avoid duplicates, do not configure the same announcement separately for a destination if another announcement already sends that content there.
+5. Sign in to `/admin`, open **Telegram auto-announcement**, and add each group/channel chat ID under **Saved group/channel destinations**. Each ID is saved to a reusable list; select the saved destinations you want in each announcement. You can also enter custom IDs directly in the announcement. Add the bot to every destination and grant it permission to post.
+6. Select **Add announcement**. You can manage up to 10 announcements, each with its own caption, optional PNG/JPEG image or HTTPS image URL, posting interval, and automatic-posting toggle. Each announcement can use up to 20 destinations.
+7. Select **Save all announcements** to save all entries. Each enabled entry has an independent schedule and the first post is sent after its selected interval. Use **Save & send now** to immediately send the selected announcement to all its destinations.
+8. Remove an announcement with its trash button, then save to apply the change. Removing a saved destination from the reusable list does not change existing announcements that already use it.
 
 Scheduled settings and delivery status are stored in Firestore. To run scheduled posts on Vercel with cron-job.org:
 
