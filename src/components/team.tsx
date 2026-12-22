@@ -198,7 +198,7 @@ Let's move and grow together!
           </h4>
         </div>
         <p className="text-[11px] text-blue-100/80 mb-3.5 leading-relaxed">
-          Share your unique 6-digit referral code or invite link. On an invited member’s first runner purchase, you earn 20% of the purchase value and the next two generations earn 10% each. For each repeat runner purchase, the direct inviter earns ₱50.
+          Share your unique 6-digit referral code or invite link. On an invited member’s first runner purchase, the direct inviter earns 20% of the purchase value, the second generation earns 10%, and the third generation earns 5%. For each repeat runner purchase, the direct inviter earns ₱50.
         </p>
 
         {/* Referral Code Box */}

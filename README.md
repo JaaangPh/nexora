@@ -102,7 +102,7 @@ The Marathon screen is retained as a design preview only. Team creation, invitat
    * **Automatic Invitation Links:** Every user receives an invitation URL: `http://localhost:3000/register/NT723906` (or production domain).
    * **URL Pre-filling & Auto-Validation:** Visiting an invitation link automatically selects the "Create Account" tab, fills the referral code, and triggers real-time verification.
    * **Dashboard Sharing Hub:** Authenticated dashboard features a dedicated Referral Pass card with 1-click **Copy Code** and **Copy Link** buttons.
-   * **Runner Purchase Rewards:** On a referred member's first Runner purchase, the direct referrer receives 20% of the purchase price and the next two ancestors each receive 10%. On each repeat Runner purchase, only the direct referrer receives a flat ₱50.
+   * **Runner Purchase Rewards:** On a referred member's first Runner purchase, the direct referrer receives 20% of the purchase price, the second generation receives 10%, and the third generation receives 5%. On each repeat Runner purchase, only the direct referrer receives a flat ₱50.
    * **Referral Registration in Firestore:** New accounts are linked to the referring member, and earned rewards are recorded in wallet transactions.
 
 5. **Member Dashboard:**

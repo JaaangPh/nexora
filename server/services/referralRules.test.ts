@@ -5,29 +5,32 @@ import {
   getReferralRewards,
   MAX_REFERRAL_REWARD_GENERATION,
   REPEAT_REFERRAL_REWARD_AMOUNT,
-  UPLINE_REFERRAL_REWARD_PERCENTAGE,
+  SECOND_GENERATION_REFERRAL_REWARD_PERCENTAGE,
+  THIRD_GENERATION_REFERRAL_REWARD_PERCENTAGE,
 } from './referralRules.js';
 
-test('first runner purchases pay 20% to direct referrals and 10% to two upline generations', () => {
+test('first runner purchases pay 20%, 10%, and 5% across the first three generations', () => {
   assert.equal(DIRECT_REFERRAL_REWARD_PERCENTAGE, 20);
-  assert.equal(UPLINE_REFERRAL_REWARD_PERCENTAGE, 10);
+  assert.equal(SECOND_GENERATION_REFERRAL_REWARD_PERCENTAGE, 10);
+  assert.equal(THIRD_GENERATION_REFERRAL_REWARD_PERCENTAGE, 5);
   assert.equal(MAX_REFERRAL_REWARD_GENERATION, 3);
   assert.deepEqual(
     getReferralRewards(['ben', 'paolo', 'fiona', 'rene'], 'buyer', 1000, false),
     [
       { referrerId: 'ben', generation: 1, amount: 200 },
       { referrerId: 'paolo', generation: 2, amount: 100 },
-      { referrerId: 'fiona', generation: 3, amount: 100 },
+      { referrerId: 'fiona', generation: 3, amount: 50 },
     ]
   );
 });
 
 test('percentage rewards are rounded to cents using the runner purchase price', () => {
   assert.deepEqual(
-    getReferralRewards(['ben', 'paolo'], 'buyer', 123.45, false),
+    getReferralRewards(['ben', 'paolo', 'fiona'], 'buyer', 123.45, false),
     [
       { referrerId: 'ben', generation: 1, amount: 24.69 },
       { referrerId: 'paolo', generation: 2, amount: 12.35 },
+      { referrerId: 'fiona', generation: 3, amount: 6.17 },
     ]
   );
 });

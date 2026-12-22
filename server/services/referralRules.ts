@@ -1,5 +1,6 @@
 export const DIRECT_REFERRAL_REWARD_PERCENTAGE = 20;
-export const UPLINE_REFERRAL_REWARD_PERCENTAGE = 10;
+export const SECOND_GENERATION_REFERRAL_REWARD_PERCENTAGE = 10;
+export const THIRD_GENERATION_REFERRAL_REWARD_PERCENTAGE = 5;
 export const REPEAT_REFERRAL_REWARD_AMOUNT = 50;
 export const MAX_REFERRAL_REWARD_GENERATION = 3;
 
@@ -26,7 +27,9 @@ export function getReferralRewards(
       const generation = index + 1;
       const percentage = generation === 1
         ? DIRECT_REFERRAL_REWARD_PERCENTAGE
-        : UPLINE_REFERRAL_REWARD_PERCENTAGE;
+        : generation === 2
+          ? SECOND_GENERATION_REFERRAL_REWARD_PERCENTAGE
+          : THIRD_GENERATION_REFERRAL_REWARD_PERCENTAGE;
       const amount = isRepeatPurchase
         ? REPEAT_REFERRAL_REWARD_AMOUNT
         : Math.round(purchasePrice * percentage) / 100;
