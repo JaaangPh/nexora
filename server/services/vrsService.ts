@@ -1,6 +1,14 @@
 import { FieldValue } from 'firebase-admin/firestore';
 import { firestore, FirestoreUser } from '../database/firebase.js';
-import { getDueVrsRewardPeriods, getVrsDailyRewardCents, VRS_DAY_MS } from './vrsRules.js';
+import {
+  applyVrsRunnerHealthDecay,
+  getDueVrsRewardPeriods,
+  getVrsRewardCentsForPeriods,
+  getVrsDailyRewardCents,
+  getVrsRewardablePeriods,
+  VRS_DAY_MS,
+} from './vrsRules.js';
+import { readRunnerRules } from './runnerRules.js';
 
 export interface VrsStake {
   status: 'active';
@@ -59,6 +67,7 @@ function resolveOwnedRunners(value: FirestoreUser['ownedRunners']) {
 interface RewardSettlement {
   balance: number;
   stake: VrsStake | null;
+  ownedRunners: FirestoreUser['ownedRunners'];
 }
 
 async function settleDueRewardInTransaction(
@@ -69,15 +78,50 @@ async function settleDueRewardInTransaction(
   now: number,
 ): Promise<RewardSettlement> {
   const stake = parseActiveStake(user.runnerStake);
-  if (!stake) return { balance: Number(user.balance ?? 0), stake: null };
+  if (!stake) {
+    return {
+      balance: Number(user.balance ?? 0),
+      stake: null,
+      ownedRunners: user.ownedRunners || [],
+    };
+  }
 
   const periodsDue = getDueVrsRewardPeriods(stake.nextRewardAt, now);
-  if (periodsDue === 0) return { balance: Number(user.balance ?? 0), stake };
+  if (periodsDue === 0) {
+    return {
+      balance: Number(user.balance ?? 0),
+      stake,
+      ownedRunners: user.ownedRunners || [],
+    };
+  }
 
-  const rewardCents = stake.dailyRewardCents * periodsDue;
+  const runnerRules = await readRunnerRules(transaction);
+  const healthLimits = Object.fromEntries(
+    Object.entries(runnerRules).map(([runnerId, rule]) => [runnerId, rule.healthLimit]),
+  );
+  const rewardPeriods = getVrsRewardablePeriods(
+    user.ownedRunners || [],
+    stake.runnerIds,
+    periodsDue,
+    healthLimits,
+  );
+  if (rewardPeriods === 0) {
+    return {
+      balance: Number(user.balance ?? 0),
+      stake,
+      ownedRunners: user.ownedRunners || [],
+    };
+  }
+
+  const rewardCents = getVrsRewardCentsForPeriods(
+    user.ownedRunners || [],
+    stake.runnerIds,
+    periodsDue,
+    healthLimits,
+  );
   const balanceCents = Math.round(Number(user.balance ?? 0) * 100);
   const nextBalanceCents = balanceCents + rewardCents;
-  const nextRewardAt = stake.nextRewardAt + periodsDue * VRS_DAY_MS;
+  const nextRewardAt = stake.nextRewardAt + rewardPeriods * VRS_DAY_MS;
   if (
     !Number.isSafeInteger(rewardCents) ||
     !Number.isSafeInteger(nextBalanceCents) ||
@@ -90,11 +134,18 @@ async function settleDueRewardInTransaction(
   const transactionId = `${userId}_vrs_${lastRewardAt}`;
   const rewardRef = firestore.collection('wallet_transactions').doc(transactionId);
   const rewardSnapshot = await transaction.get(rewardRef);
+  const ownedRunners = applyVrsRunnerHealthDecay(
+    user.ownedRunners || [],
+    stake.runnerIds,
+    rewardPeriods,
+    healthLimits,
+  );
   const nextStake = { ...stake, nextRewardAt };
   const balance = nextBalanceCents / 100;
 
   transaction.update(userRef, {
     runnerStake: nextStake,
+    ownedRunners,
     ...(!rewardSnapshot.exists ? { balance } : {}),
   });
   if (!rewardSnapshot.exists) {
@@ -105,12 +156,16 @@ async function settleDueRewardInTransaction(
       runnerIds: stake.runnerIds,
       amountCents: rewardCents,
       amount: rewardCents / 100,
-      periods: periodsDue,
+      periods: rewardPeriods,
       createdAt: now,
     });
   }
 
-  return { balance: rewardSnapshot.exists ? balanceCents / 100 : balance, stake: nextStake };
+  return {
+    balance: rewardSnapshot.exists ? balanceCents / 100 : balance,
+    stake: nextStake,
+    ownedRunners,
+  };
 }
 
 export async function settleVrsRewardsForUser(userId: string, now = Date.now()): Promise<void> {
@@ -209,15 +264,25 @@ export async function unstakeUserRunners(userId: string, now = Date.now()) {
     const currentStake = parseActiveStake(user.runnerStake);
     if (!currentStake) throw new VrsError(409, 'There are no Runners currently staked.');
 
+    const runnerRules = await readRunnerRules(transaction);
     const settlement = await settleDueRewardInTransaction(transaction, userRef, userId, user, now);
     const cooldownUntil = now + VRS_DAY_MS;
     const runnerCooldowns = { ...(user.runnerCooldowns || {}) };
     for (const runnerId of currentStake.runnerIds) {
       runnerCooldowns[runnerId] = cooldownUntil;
     }
+    const ownedRunners = applyVrsRunnerHealthDecay(
+      settlement.ownedRunners || [],
+      currentStake.runnerIds,
+      1,
+      Object.fromEntries(
+        Object.entries(runnerRules).map(([runnerId, rule]) => [runnerId, rule.healthLimit]),
+      ),
+    );
     transaction.update(userRef, {
       runnerStake: FieldValue.delete(),
       runnerCooldowns,
+      ownedRunners,
       ...(settlement.balance !== Number(user.balance ?? 0) ? { balance: settlement.balance } : {}),
     });
   });

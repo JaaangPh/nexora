@@ -19,6 +19,7 @@ import { VRS_DAILY_REWARD_CENTS } from '../../shared/vrs';
 interface VrsTabProps {
   user: User;
   onUpdateUser?: (user: User) => void;
+  onNavigateTab?: (tab: 'myrunners') => void;
 }
 
 function formatCurrency(amount: number): string {
@@ -43,7 +44,7 @@ function applyVrsAccount(user: User, account: VrsAccount): User {
   };
 }
 
-export const VrsTab: React.FC<VrsTabProps> = ({ user, onUpdateUser }) => {
+export const VrsTab: React.FC<VrsTabProps> = ({ user, onUpdateUser, onNavigateTab }) => {
   const userRef = useRef(user);
   const onUpdateUserRef = useRef(onUpdateUser);
   userRef.current = user;
@@ -113,12 +114,15 @@ export const VrsTab: React.FC<VrsTabProps> = ({ user, onUpdateUser }) => {
 
   const stakedRunnerIds = account.runnerStake?.runnerIds || [];
   const stakedRunners = runners.filter((runner) => stakedRunnerIds.includes(runner.id));
+  const depletedRunners = stakedRunners.filter((runner) => (runner.health ?? 10) <= 0);
   const selectedRunners = runners.filter((runner) => selectedRunnerIds.includes(runner.id));
   const dailyReward = selectedRunners.reduce((total, runner) => total + runner.dailyReward, 0);
-  const activeDailyReward = account.runnerStake
-    ? account.runnerStake.dailyRewardCents / 100
-    : 0;
-  const rewardCountdown = account.runnerStake
+  const activeDailyReward = stakedRunners.reduce(
+    (total, runner) => total + ((runner.health ?? 10) > 0 ? runner.dailyReward : 0),
+    0,
+  );
+  const allStakedRunnersDepleted = stakedRunners.length > 0 && activeDailyReward === 0;
+  const rewardCountdown = account.runnerStake && !allStakedRunnersDepleted
     ? formatTimeRemaining(account.runnerStake.nextRewardAt - now)
     : '';
 
@@ -145,7 +149,7 @@ export const VrsTab: React.FC<VrsTabProps> = ({ user, onUpdateUser }) => {
   };
 
   const stopStaking = async () => {
-    if (isProcessing || !window.confirm('Unstake all Runners in this VRS batch? They will be unavailable on Track for 24 hours.')) {
+    if (isProcessing || !window.confirm('Unstaking reduces each staked Runner’s health by 1. Runners already at 0 health remain at 0 and can still be unstaked. All will remain unavailable on Track for 24 hours. Continue?')) {
       return;
     }
     setIsProcessing(true);
@@ -203,19 +207,48 @@ export const VrsTab: React.FC<VrsTabProps> = ({ user, onUpdateUser }) => {
               </span>
             </div>
 
-            <div className="relative mt-4 flex items-center justify-center gap-2 text-emerald-300">
-              <Sparkles className="h-4 w-4" />
-              <span className="text-[10px] font-black uppercase tracking-[0.15em]">Staking active</span>
+            <div className={`relative mt-4 flex items-center justify-center gap-2 ${allStakedRunnersDepleted ? 'text-amber-300' : depletedRunners.length ? 'text-yellow-200' : 'text-emerald-300'}`}>
+              {allStakedRunnersDepleted ? <LockKeyhole className="h-4 w-4" /> : <Sparkles className="h-4 w-4" />}
+              <span className="text-[10px] font-black uppercase tracking-[0.15em]">
+                {allStakedRunnersDepleted
+                  ? 'Staking paused'
+                  : depletedRunners.length
+                    ? 'Reduced rewards'
+                    : 'Staking active'}
+              </span>
             </div>
             <div className="relative mt-2">
               <p className="text-3xl font-black text-white">{formatCurrency(activeDailyReward)}<span className="ml-1 text-sm font-bold text-slate-400">/ day</span></p>
               <p className="mt-1 text-[11px] text-slate-400">{stakedRunnerIds.length} runner{stakedRunnerIds.length === 1 ? '' : 's'} in this batch · all unstake together</p>
             </div>
-            <div className="relative mx-auto mt-4 flex max-w-xs items-center justify-center gap-2 rounded-xl border border-white/10 bg-black/20 px-3 py-2.5">
-              <Clock3 className="h-4 w-4 text-[#D8FD2F]" />
-              <span className="text-xs font-bold text-slate-300">Next reward in</span>
-              <strong className="font-mono text-sm font-black tabular-nums text-[#D8FD2F]">{rewardCountdown}</strong>
-            </div>
+            {depletedRunners.length > 0 && (
+              <div role="alert" className="relative mx-auto mt-4 max-w-xs rounded-xl border border-amber-400/30 bg-amber-400/10 px-3 py-3 text-left">
+                <p className="text-xs font-black text-amber-200">
+                  {depletedRunners.length === 1
+                    ? `${depletedRunners[0].name} needs repair`
+                    : `${depletedRunners.length} Runners need repair`}
+                </p>
+                <p className="mt-1 text-[10px] leading-4 text-amber-100/80">
+                  {allStakedRunnersDepleted
+                    ? 'Rewards and the countdown are paused until a Runner is repaired.'
+                    : 'Healthy Runners continue earning. Repair depleted Runners to restore their share.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab?.('myrunners')}
+                  className="mt-2 rounded-lg bg-amber-300 px-3 py-2 text-[10px] font-black uppercase text-black"
+                >
+                  Repair runner
+                </button>
+              </div>
+            )}
+            {!allStakedRunnersDepleted && (
+              <div className="relative mx-auto mt-4 flex max-w-xs items-center justify-center gap-2 rounded-xl border border-white/10 bg-black/20 px-3 py-2.5">
+                <Clock3 className="h-4 w-4 text-[#D8FD2F]" />
+                <span className="text-xs font-bold text-slate-300">Next reward in</span>
+                <strong className="font-mono text-sm font-black tabular-nums text-[#D8FD2F]">{rewardCountdown}</strong>
+              </div>
+            )}
           </section>
 
           <section className="space-y-2">
@@ -225,9 +258,13 @@ export const VrsTab: React.FC<VrsTabProps> = ({ user, onUpdateUser }) => {
                 <img src={runner.image} alt="" className="h-14 w-14 rounded-xl bg-[#0D1219] object-contain p-1" />
                 <div className="min-w-0 flex-1">
                   <h3 className="truncate text-sm font-black">{runner.name}</h3>
-                  <p className="mt-0.5 font-mono text-[10px] text-slate-500">#{runner.serial}</p>
+                  <p className="mt-0.5 font-mono text-[10px] text-slate-500">#{runner.serial} · {runner.health ?? 10} HP</p>
                 </div>
-                <span className="text-xs font-black text-[#D8FD2F]">+{formatCurrency(runner.dailyReward)}<span className="text-slate-500">/day</span></span>
+                <span className={`text-xs font-black ${(runner.health ?? 10) > 0 ? 'text-[#D8FD2F]' : 'text-slate-500'}`}>
+                  {(runner.health ?? 10) > 0
+                    ? `+${formatCurrency(runner.dailyReward)}/day`
+                    : 'Repair to earn'}
+                </span>
               </article>
             ))}
           </section>
@@ -337,7 +374,11 @@ export const VrsTab: React.FC<VrsTabProps> = ({ user, onUpdateUser }) => {
 
       <p className="text-center text-[9px] leading-4 text-slate-600">
         {account.runnerStake
-          ? 'VRS rewards are credited to your wallet automatically every 24 hours.'
+          ? depletedRunners.length > 0
+            ? allStakedRunnersDepleted
+              ? 'Repair at least one staked Runner to resume VRS rewards.'
+              : 'Rewards continue from healthy Runners every 24 hours.'
+            : 'VRS rewards are credited to your wallet automatically every 24 hours.'
           : 'Select one or more runners. Staking multiple runners combines their daily rewards and they must be unstaked together.'}
       </p>
     </div>

@@ -19,6 +19,7 @@ import {
   TurboPayPayoutBankCode,
 } from '../../shared/turbopayBanks.js';
 import { applyWorkoutRunnerCooldowns } from '../services/workoutRules.js';
+import { VRS_DAY_MS } from '../services/vrsRules.js';
 
 dotenv.config();
 
@@ -571,7 +572,22 @@ export async function repairUserRunner(
     ownedRunners[runnerIndex] = { ...runner, health: currentHealth + quantity };
     const nextBalance = Math.round((balance - repairCost) * 100) / 100;
     const transactionId = `runner_repair_${runnerInstanceId}_${Date.now()}_${crypto.randomUUID()}`;
-    transaction.update(userRef, { balance: nextBalance, ownedRunners });
+    const hasOtherHealthyStakedRunner = user.runnerStake?.runnerIds.some((stakedRunnerId) => {
+      if (stakedRunnerId === runnerInstanceId) return false;
+      const stakedRunner = ownedRunners.find((ownedRunner) => ownedRunner.id === stakedRunnerId);
+      return stakedRunner && (
+        typeof stakedRunner.health !== 'number' || stakedRunner.health > 0
+      );
+    }) ?? false;
+    const runnerStake = user.runnerStake?.runnerIds.includes(runnerInstanceId) &&
+      currentHealth === 0 && currentHealth + quantity > 0 && !hasOtherHealthyStakedRunner
+      ? { ...user.runnerStake, nextRewardAt: Date.now() + VRS_DAY_MS }
+      : user.runnerStake;
+    transaction.update(userRef, {
+      balance: nextBalance,
+      ownedRunners,
+      ...(runnerStake ? { runnerStake } : {}),
+    });
     transaction.create(firestore.collection('wallet_transactions').doc(transactionId), {
       id: transactionId,
       userId: id,

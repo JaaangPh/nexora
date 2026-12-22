@@ -552,7 +552,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUpdateUs
             <MyRecordTab onBack={() => handleTabSelect('me')} />
           )}
           {activeTab === 'vrs' && (
-            <VrsTab user={user} onUpdateUser={onUpdateUser} />
+            <VrsTab user={user} onUpdateUser={onUpdateUser} onNavigateTab={handleTabSelect} />
           )}
 
         </div>
